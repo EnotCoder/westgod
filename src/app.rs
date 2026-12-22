@@ -8,7 +8,7 @@ use eframe::egui::{
 
 use crate::data::{MapData, RegionDef, parse_hex, region_at};
 use crate::game::{EventKind, Game};
-use crate::render::MapRenderer;
+use crate::render::{MapRenderer, ViewParams};
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
 const PANEL_BG2: Color32 = Color32::from_rgb(18, 29, 46);
@@ -95,6 +95,13 @@ pub struct App {
     renderer: MapRenderer,
     tex: Option<TextureHandle>,
     coast_tex: Option<TextureHandle>,
+    view_tex: Option<TextureHandle>,
+    view_coast_tex: Option<TextureHandle>,
+    using_view: bool,
+    view_params: Option<ViewParams>,
+    view_target_params: Option<ViewParams>,
+    view_target_since: f64,
+    view_stale: bool,
     rendered_version: u64,
     rendered_front_key: u64,
     start: Instant,
@@ -233,6 +240,13 @@ impl App {
             renderer,
             tex: Some(tex),
             coast_tex: Some(coast_tex),
+            view_tex: None,
+            view_coast_tex: None,
+            using_view: false,
+            view_params: None,
+            view_target_params: None,
+            view_target_since: 0.0,
+            view_stale: false,
             start: Instant::now(),
             view_zoom: 1.0,
             view_pan: Vec2::ZERO,
@@ -398,48 +412,172 @@ impl App {
         h
     }
 
+    fn current_view_params(&self, rect: Rect, ppp: f32) -> ViewParams {
+        let xf = self.compute_xf(rect);
+        self.renderer.make_view_params(
+            [rect.min.x, rect.min.y],
+            [rect.width(), rect.height()],
+            ppp,
+            [xf.origin.x, xf.origin.y],
+            xf.scale,
+        )
+    }
+
+    fn upload_base_full(&mut self, ctx: &egui::Context) {
+        let img = self.renderer.image();
+        if let Some(tex) = &mut self.tex {
+            tex.set(img, TextureOptions::LINEAR);
+        } else {
+            self.tex = Some(ctx.load_texture("europe_map", img, TextureOptions::LINEAR));
+        }
+        let coast = self.renderer.coast_image();
+        if let Some(tex) = &mut self.coast_tex {
+            tex.set(coast, TextureOptions::LINEAR);
+        } else {
+            self.coast_tex = Some(ctx.load_texture("europe_coast", coast, TextureOptions::LINEAR));
+        }
+    }
+
+    fn upload_view_full(&mut self, ctx: &egui::Context) {
+        let img = self.renderer.view_image();
+        if let Some(tex) = &mut self.view_tex {
+            tex.set(img, TextureOptions::LINEAR);
+        } else {
+            self.view_tex = Some(ctx.load_texture("europe_map_view", img, TextureOptions::LINEAR));
+        }
+        let coast = self.renderer.view_coast_image();
+        if let Some(tex) = &mut self.view_coast_tex {
+            tex.set(coast, TextureOptions::LINEAR);
+        } else {
+            self.view_coast_tex =
+                Some(ctx.load_texture("europe_coast_view", coast, TextureOptions::LINEAR));
+        }
+    }
+
     fn rebuild_texture_if_needed(&mut self, ctx: &egui::Context) {
         let fronts = self.game.front_views();
         let front_key = Self::front_key(&fronts);
+
+        let ppp = ctx.pixels_per_point();
+        let rect = self.last_map_rect;
+        let aspect = self.game.data.aspect;
+        let fit = self.fit_scale(rect);
+        let displayed_w = aspect * fit * self.view_zoom * ppp;
+        // Once the base texture would be stretched, switch to rendering only
+        // the visible part of the map at exact screen resolution.
+        let use_view = displayed_w > 1450.0;
 
         // Full repaint on startup and after reset.
         if self.rendered_version == 0 {
             self.game.dirty_regions.clear();
             self.renderer
                 .rebuild_full(&self.game.data, &self.game.owner, &self.game.countries);
-            let img = self.renderer.image();
-            if let Some(tex) = &mut self.tex {
-                tex.set(img, TextureOptions::LINEAR);
-            } else {
-                self.tex = Some(ctx.load_texture("europe_map", img, TextureOptions::LINEAR));
-            }
-            let coast = self.renderer.coast_image();
-            if let Some(tex) = &mut self.coast_tex {
-                tex.set(coast, TextureOptions::LINEAR);
-            } else {
-                self.coast_tex =
-                    Some(ctx.load_texture("europe_coast", coast, TextureOptions::LINEAR));
+            self.upload_base_full(ctx);
+            self.using_view = false;
+            self.view_params = None;
+            self.view_target_params = None;
+            self.view_stale = false;
+            if use_view {
+                let params = self.current_view_params(rect, ppp);
+                self.renderer.rebuild_view(
+                    &self.game.data,
+                    &self.game.owner,
+                    &self.game.countries,
+                    &fronts,
+                    params,
+                );
+                self.upload_view_full(ctx);
+                self.using_view = true;
+                self.view_params = Some(params);
+                self.view_target_params = Some(params);
             }
             self.rendered_version = self.game.visual_version;
             self.rendered_front_key = front_key;
             return;
         }
 
+        let mut view_ready = false;
+        let mut view_rebuilt = false;
+        if use_view {
+            let params = self.current_view_params(rect, ppp);
+            let built_ok = self.using_view
+                && self
+                    .view_params
+                    .map_or(false, |p| p.approx_eq(&params));
+            if built_ok {
+                self.view_stale = false;
+                self.view_target_params = Some(params);
+                view_ready = true;
+            } else {
+                // Wait briefly until the pan/zoom settles, so dragging stays
+                // smooth; old sharp view and base texture cover the interim.
+                let now = self.start.elapsed().as_secs_f64();
+                let changed = self
+                    .view_target_params
+                    .map_or(true, |p| !p.approx_eq(&params));
+                if changed {
+                    self.view_target_params = Some(params);
+                    self.view_target_since = now;
+                }
+                if now - self.view_target_since >= 0.075 {
+                    self.renderer.rebuild_view(
+                        &self.game.data,
+                        &self.game.owner,
+                        &self.game.countries,
+                        &fronts,
+                        params,
+                    );
+                    self.upload_view_full(ctx);
+                    self.using_view = true;
+                    self.view_params = Some(params);
+                    self.view_target_params = Some(params);
+                    self.view_stale = false;
+                    view_ready = true;
+                    view_rebuilt = true;
+                } else {
+                    self.view_stale = true;
+                }
+            }
+        } else {
+            self.view_target_params = None;
+            self.view_stale = false;
+            self.using_view = false;
+            self.view_params = None;
+        }
+
+        // Keep the base texture current too: it is the fallback while a new
+        // zoomed view is being prepared and when zoomed back out.
         let dirty = std::mem::take(&mut self.game.dirty_regions);
-        if dirty.is_empty() && front_key == self.rendered_front_key {
+        let changed = !dirty.is_empty() || front_key != self.rendered_front_key;
+        if !changed {
             return;
         }
-        let rect = self.renderer.update(
+        let base_rect = self.renderer.update(
             &self.game.data,
             &self.game.owner,
             &self.game.countries,
             &dirty,
             &fronts,
         );
-        if let Some((min, max)) = rect {
+        if let Some((min, max)) = base_rect {
             let sub = self.renderer.sub_image(min, max);
             if let Some(tex) = &mut self.tex {
                 tex.set_partial([min[0], min[1]], sub, TextureOptions::LINEAR);
+            }
+        }
+        if view_ready && !view_rebuilt {
+            let rect_opt = self.renderer.update_view(
+                &self.game.data,
+                &self.game.owner,
+                &self.game.countries,
+                &dirty,
+                &fronts,
+            );
+            if let Some((min, max)) = rect_opt {
+                let sub = self.renderer.view_sub_image(min, max);
+                if let Some(tex) = &mut self.view_tex {
+                    tex.set_partial([min[0], min[1]], sub, TextureOptions::LINEAR);
+                }
             }
         }
         self.rendered_version = self.game.visual_version;
@@ -1510,13 +1648,38 @@ impl App {
         let mut xf = self.compute_xf(rect);
 
         // Draw baked map texture and the transparent coastline overlay.
-        let dest = xf.map_rect(self.game.data.aspect);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        if let Some(tex) = &self.tex {
-            painter.image(tex.id(), dest, uv, Color32::WHITE);
-        }
-        if let Some(tex) = &self.coast_tex {
-            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        if self.using_view && !self.view_stale {
+            if let Some(tex) = &self.view_tex {
+                painter.image(tex.id(), rect, uv, Color32::WHITE);
+            }
+            if let Some(tex) = &self.view_coast_tex {
+                painter.image(tex.id(), rect, uv, Color32::WHITE);
+            }
+        } else {
+            let dest = xf.map_rect(self.game.data.aspect);
+            if let Some(tex) = &self.tex {
+                painter.image(tex.id(), dest, uv, Color32::WHITE);
+            }
+            if let Some(tex) = &self.coast_tex {
+                painter.image(tex.id(), dest, uv, Color32::WHITE);
+            }
+            // While a pan/zoom is settling, keep the previous sharp view on
+            // top of the base texture at its correct world position.
+            if self.using_view {
+                if let Some(p) = self.view_params {
+                    let w = p.world;
+                    let min = xf.world_to_screen([w[0], w[1]]);
+                    let max = xf.world_to_screen([w[2], w[3]]);
+                    let old_dest = Rect::from_min_max(min, max);
+                    if let Some(tex) = &self.view_tex {
+                        painter.image(tex.id(), old_dest, uv, Color32::WHITE);
+                    }
+                    if let Some(tex) = &self.view_coast_tex {
+                        painter.image(tex.id(), old_dest, uv, Color32::WHITE);
+                    }
+                }
+            }
         }
 
         // ---- Input --------------------------------------------------------
@@ -2231,7 +2394,7 @@ impl eframe::App for App {
         // animations smooth while unpaused.
         let dirty = self.rendered_version != self.game.visual_version;
         let animating = !self.flashes.is_empty() || self.drag.is_some();
-        if dirty || animating || !self.paused {
+        if dirty || animating || !self.paused || self.view_stale {
             ctx.request_repaint();
         }
     }
