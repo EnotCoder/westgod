@@ -88,7 +88,11 @@ pub struct Rng(u64);
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        Self(if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed })
+        Self(if seed == 0 {
+            0x9E37_79B9_7F4A_7C15
+        } else {
+            seed
+        })
     }
     pub fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
@@ -128,6 +132,8 @@ pub struct Game {
     /// separately while a war is active.
     pub visual_version: u64,
     pub pending_captures: Vec<(usize, [u8; 3])>,
+    /// Regions whose ownership changed since the last texture update.
+    pub dirty_regions: Vec<usize>,
     pub ships: Vec<Ship>,
     pub last_ai_war_day: u32,
 }
@@ -172,6 +178,7 @@ impl Game {
             map_version: 1,
             visual_version: 1,
             pending_captures: Vec::new(),
+            dirty_regions: Vec::new(),
             ships: Vec::new(),
             last_ai_war_day: 0,
         };
@@ -217,13 +224,11 @@ impl Game {
     }
 
     pub fn total_value(&self, cid: usize) -> f64 {
-        self.owned
-            .get(cid)
-            .map_or(0.0, |v| {
-                v.iter()
-                    .map(|&rid| self.data.regions[rid].value as f64)
-                    .sum()
-            })
+        self.owned.get(cid).map_or(0.0, |v| {
+            v.iter()
+                .map(|&rid| self.data.regions[rid].value as f64)
+                .sum()
+        })
     }
 
     pub fn max_army(&self, cid: usize) -> f64 {
@@ -338,6 +343,7 @@ impl Game {
         }
         self.map_version = self.map_version.wrapping_add(1);
         self.visual_version = self.visual_version.wrapping_add(1);
+        self.dirty_regions.push(rid);
         old
     }
 
@@ -394,7 +400,10 @@ impl Game {
         match old_name {
             Some(on) => self.log(
                 EventKind::Info,
-                format!("{} получает область {} (от {})", target_name, region_name, on),
+                format!(
+                    "{} получает область {} (от {})",
+                    target_name, region_name, on
+                ),
             ),
             None => self.log(
                 EventKind::Info,
@@ -446,7 +455,10 @@ impl Game {
         let region_name = self.data.regions[rid].name.clone();
         self.log(
             EventKind::NewCountry,
-            format!("Провозглашено новое государство: {} (область {})", name, region_name),
+            format!(
+                "Провозглашено новое государство: {} (область {})",
+                name, region_name
+            ),
         );
         Some(cid)
     }
@@ -565,22 +577,21 @@ impl Game {
         let r1 = self.rng.range(0.85, 1.15) as f64;
         let r2 = self.rng.range(0.85, 1.15) as f64;
         let naval = front.kind == FrontKind::Naval;
-        let target_bonus = self.data.regions[front.target].value as f64 * 2.0
-            * if naval { 1.5 } else { 1.0 };
+        let target_bonus =
+            self.data.regions[front.target].value as f64 * 2.0 * if naval { 1.5 } else { 1.0 };
         let eff_att = att_army / wars_att.sqrt() * r1 * if naval { 0.72 } else { 1.0 };
         let eff_def = (def_army / wars_def.sqrt() * 1.15 + target_bonus) * r2 + 2.0;
         let ratio = eff_att / (eff_att + eff_def);
 
         // Deliberately slow: a region takes several days to fall, so the map
         // can show the front creeping across it.
-        let inc = (((ratio - 0.30).max(0.0)) * 0.32 + 0.003)
-            * if naval { 0.65 } else { 1.0 };
+        let inc = (((ratio - 0.30).max(0.0)) * 0.32 + 0.003) * if naval { 0.65 } else { 1.0 };
         front.progress += inc as f32;
 
         // Attrition: the weaker side bleeds more.
         let base = eff_att.min(eff_def) * 0.020 * self.rng.range(0.7, 1.3) as f64;
-        self.countries[att].army = (att_army - base * (1.25 - ratio) * if naval { 1.3 } else { 1.0 })
-            .max(0.0);
+        self.countries[att].army =
+            (att_army - base * (1.25 - ratio) * if naval { 1.3 } else { 1.0 }).max(0.0);
         self.countries[def].army = (def_army - base * (0.75 + ratio)).max(0.0);
 
         if front.progress < 1.0 {
@@ -730,7 +741,9 @@ impl Game {
         let mut active: Vec<(usize, usize, [f32; 2], [f32; 2])> = Vec::new();
         for war in self.wars.values() {
             if let Some(front) = &war.front {
-                if front.kind == FrontKind::Naval && self.owner[front.target] == Some(front.defender) {
+                if front.kind == FrontKind::Naval
+                    && self.owner[front.target] == Some(front.defender)
+                {
                     active.push((
                         front.attacker,
                         front.target,
@@ -781,12 +794,20 @@ impl Game {
         self.wars
             .values()
             .filter_map(|war| {
-                war.front.as_ref().map(|front| FrontView {
-                    target: front.target,
-                    from: front.from,
-                    progress: front.progress,
-                    color: self.countries[front.attacker].color,
-                    naval: front.kind == FrontKind::Naval,
+                war.front.as_ref().and_then(|front| {
+                    if self.owner[front.target] == Some(front.defender)
+                        && self.owner[front.from] == Some(front.attacker)
+                    {
+                        Some(FrontView {
+                            target: front.target,
+                            from: front.from,
+                            progress: front.progress,
+                            color: self.countries[front.attacker].color,
+                            naval: front.kind == FrontKind::Naval,
+                        })
+                    } else {
+                        None
+                    }
                 })
             })
             .collect()

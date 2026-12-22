@@ -196,10 +196,9 @@ pub fn parse_hex(s: &str) -> [u8; 3] {
 
 /// Palette used for countries created by the player.
 pub const NEW_COLORS: &[&str] = &[
-    "#ff6b6b", "#ffd93d", "#6bcb77", "#4d96ff", "#c77dff", "#ff9f1c",
-    "#2ec4b6", "#e71d36", "#8ac926", "#1982c4", "#ff595e", "#6a4c93",
-    "#f72585", "#4cc9f0", "#b5179e", "#80ed99", "#f4a261", "#4361ee",
-    "#e9c46a", "#2a9d8f", "#fb8500", "#a8dadc", "#7b2cbf", "#06d6a0",
+    "#ff6b6b", "#ffd93d", "#6bcb77", "#4d96ff", "#c77dff", "#ff9f1c", "#2ec4b6", "#e71d36",
+    "#8ac926", "#1982c4", "#ff595e", "#6a4c93", "#f72585", "#4cc9f0", "#b5179e", "#80ed99",
+    "#f4a261", "#4361ee", "#e9c46a", "#2a9d8f", "#fb8500", "#a8dadc", "#7b2cbf", "#06d6a0",
 ];
 
 /// Point-in-polygon test (ray casting).
@@ -213,9 +212,7 @@ fn point_in_poly(poly: &[[f32; 2]], x: f32, y: f32) -> bool {
     for i in 0..n {
         let (xi, yi) = (poly[i][0], poly[i][1]);
         let (xj, yj) = (poly[j][0], poly[j][1]);
-        if ((yi > y) != (yj > y))
-            && (x < (xj - xi) * (y - yi) / (yj - yi + f32::EPSILON) + xi)
-        {
+        if ((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + f32::EPSILON) + xi) {
             inside = !inside;
         }
         j = i;
