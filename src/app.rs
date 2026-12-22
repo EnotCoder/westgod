@@ -217,11 +217,12 @@ impl App {
             .unwrap_or(0x1234_5678_9ABC_DEF0);
         let game = Game::new(seed);
         let mut renderer = MapRenderer::new(&game.data);
-        renderer.rebuild(&game.data, &game.owner, &game.countries);
+        let fronts = game.front_views();
+        renderer.rebuild(&game.data, &game.owner, &game.countries, &fronts);
         let tex = ctx.load_texture("europe_map", renderer.image(), TextureOptions::LINEAR);
 
         App {
-            rendered_version: game.map_version,
+            rendered_version: game.visual_version,
             game,
             renderer,
             tex: Some(tex),
@@ -376,16 +377,20 @@ impl App {
     }
 
     fn rebuild_texture_if_needed(&mut self, ctx: &egui::Context) {
-        if self.rendered_version == self.game.map_version {
+        // Fronts change every day without touching ownership, so keep the
+        // texture live while a war is being fought.
+        let live_front = !self.paused && self.game.wars.values().any(|w| w.front.is_some());
+        if self.rendered_version == self.game.visual_version && !live_front {
             return;
         }
         let now = self.start.elapsed().as_secs_f64();
         if !self.paused && now - self.last_rebuild < 0.055 {
             return;
         }
-        let version = self.game.map_version;
+        let version = self.game.visual_version;
+        let fronts = self.game.front_views();
         self.renderer
-            .rebuild(&self.game.data, &self.game.owner, &self.game.countries);
+            .rebuild(&self.game.data, &self.game.owner, &self.game.countries, &fronts);
         let img = self.renderer.image();
         if let Some(tex) = &mut self.tex {
             tex.set(img, TextureOptions::LINEAR);
@@ -543,12 +548,12 @@ impl App {
         ui.add_space(2.0);
         let compact = ui.available_width() < 210.0;
         ui.horizontal(|ui| {
-            let ai_label = if compact { "ИИ-войны" } else { "ИИ: случайные войны" };
+            let ai_label = if compact { "ИИ-войны" } else { "ИИ: редкие войны" };
             ui.checkbox(
                 &mut self.game.ai_wars,
                 RichText::new(ai_label).size(11.5).color(TEXT_DIM),
             )
-            .on_hover_text("Иногда соседние страны сами объявляют друг другу войну");
+            .on_hover_text("Соседние страны изредка начинают войны, которые идут по границам");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add(
@@ -1021,6 +1026,7 @@ impl App {
                     o != cid
                         && self.game.countries[o].alive
                         && !self.game.is_at_war(cid, o)
+                        && self.game.has_contact(cid, o)
                 })
                 .collect();
             targets.sort_by(|&a, &b| self.game.countries[a].name.cmp(&self.game.countries[b].name));
@@ -1155,6 +1161,7 @@ impl App {
             "Клик по области — выбрать её и посмотреть владельца.",
             "«Земли» — выберите страну слева и закрашивайте области кликом или перетаскиванием.",
             "«Война» / «Мир» — кликните по области первой страны, затем второй.",
+            "Фронты идут по границам, а морские десанты высаживаются с кораблей.",
             "«Новая страна» — провозгласить независимость области.",
             "Колесо — масштаб; перетаскивание, ПКМ или СКМ — сдвиг карты.",
             "Пробел — пауза, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
@@ -1283,7 +1290,12 @@ impl App {
                 }
                 self.pending_country = None;
                 if self.tool == Tool::War {
-                    if self.game.declare_war(first, cid) {
+                    if !self.game.has_contact(first, cid) {
+                        self.game.log(
+                            EventKind::Info,
+                            "У этих стран нет общей границы или морского пути".to_string(),
+                        );
+                    } else if self.game.declare_war(first, cid) {
                         self.selected_country = Some(cid);
                         self.tool = Tool::Cursor;
                     } else {
@@ -1632,28 +1644,50 @@ impl App {
             }
         };
         for war in self.game.wars.values() {
-            if let Some(f) = &war.front_a {
+            if let Some(f) = &war.front {
                 if f.progress > 0.01 {
                     Self::draw_front_bar(
                         &painter,
                         &xf,
                         &self.game.data.regions[f.target],
                         f.progress,
-                        bar_col(war.a),
+                        bar_col(f.attacker),
                     );
                 }
             }
-            if let Some(f) = &war.front_b {
-                if f.progress > 0.01 {
-                    Self::draw_front_bar(
-                        &painter,
-                        &xf,
-                        &self.game.data.regions[f.target],
-                        f.progress,
-                        bar_col(war.b),
-                    );
-                }
+        }
+
+        // Ships of naval fronts: small boats crossing the water between the
+        // attacker's coast and the invaded region.
+        for ship in &self.game.ships {
+            let a = xf.world_to_screen(ship.from);
+            let b = xf.world_to_screen(ship.to);
+            let col = bar_col(ship.owner);
+            painter.line_segment(
+                [a, b],
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 55)),
+            );
+            let p = a + (b - a) * ship.t.clamp(0.0, 1.0);
+            let mut dir = (b - a).normalized();
+            if ship.dir < 0.0 {
+                dir = -dir;
             }
+            let perp = vec2(-dir.y, dir.x);
+            let hull = vec![
+                p + dir * 7.0,
+                p - dir * 4.0 + perp * 3.6,
+                p - dir * 2.2,
+                p - dir * 4.0 - perp * 3.6,
+            ];
+            painter.add(Shape::convex_polygon(
+                hull,
+                col,
+                Stroke::new(1.0_f32, Color32::from_rgb(6, 12, 20)),
+            ));
+            painter.line_segment(
+                [p - dir * 1.0, p + dir * 3.5],
+                Stroke::new(1.4_f32, Color32::from_rgb(245, 248, 255)),
+            );
         }
 
         // Country labels.
@@ -1914,7 +1948,7 @@ impl eframe::App for App {
 
         // Rebuild map if a click in the panels/map changed ownership; keep
         // animations smooth while unpaused.
-        let dirty = self.rendered_version != self.game.map_version;
+        let dirty = self.rendered_version != self.game.visual_version;
         let animating = !self.flashes.is_empty() || self.drag.is_some();
         if dirty || animating || !self.paused {
             ctx.request_repaint();

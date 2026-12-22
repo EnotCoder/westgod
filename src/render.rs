@@ -1,11 +1,11 @@
 use eframe::egui::ColorImage;
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder,
-    Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path,
+    PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
 use crate::data::{MapData, parse_hex};
-use crate::game::Country;
+use crate::game::{Country, FrontView};
 
 pub struct MapRenderer {
     pub width: u32,
@@ -14,6 +14,8 @@ pub struct MapRenderer {
     region_paths: Vec<Path>,
     border_paths: Vec<(usize, usize, Path)>,
     coast_path: Option<Path>,
+    /// Reused coverage mask for painting the growing part of a captured region.
+    mask: Option<Mask>,
 }
 
 fn build_polygons(polys: &[Vec<[f32; 2]>], sx: f32, sy: f32) -> Option<Path> {
@@ -49,6 +51,57 @@ fn build_lines(lines: &[Vec<[f32; 2]>], sx: f32, sy: f32) -> Option<Path> {
     if any { pb.finish() } else { None }
 }
 
+/// Extent of a region along `dir`, in world (0..1) coordinates.
+fn projection_extent(region: &crate::data::RegionDef, dir: [f32; 2]) -> (f32, f32) {
+    let b = region.bbox;
+    let mut min = f32::INFINITY;
+    let mut max = f32::NEG_INFINITY;
+    for (x, y) in [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])] {
+        let p = x * dir[0] + y * dir[1];
+        min = min.min(p);
+        max = max.max(p);
+    }
+    (min, max)
+}
+
+/// A huge rectangle covering the half-plane `dot(p, dir) <= threshold`.
+fn half_plane_path(dir: [f32; 2], threshold: f32, scale: f32, w: f32, h: f32) -> Option<Path> {
+    let c = [dir[0] * threshold * scale, dir[1] * threshold * scale];
+    let n = [-dir[1], dir[0]];
+    let l = w.max(h) * 2.0;
+    let back = 2.0 * l;
+    let p1 = [c[0] + n[0] * l - dir[0] * back, c[1] + n[1] * l - dir[1] * back];
+    let p2 = [c[0] - n[0] * l - dir[0] * back, c[1] - n[1] * l - dir[1] * back];
+    let p3 = [c[0] - n[0] * l, c[1] - n[1] * l];
+    let p4 = [c[0] + n[0] * l, c[1] + n[1] * l];
+    let mut pb = PathBuilder::new();
+    pb.move_to(p1[0], p1[1]);
+    pb.line_to(p2[0], p2[1]);
+    pb.line_to(p3[0], p3[1]);
+    pb.line_to(p4[0], p4[1]);
+    pb.close();
+    pb.finish()
+}
+
+/// A thin band marking the current front line.
+fn front_line_path(dir: [f32; 2], threshold: f32, scale: f32, w: f32, h: f32) -> Option<Path> {
+    let c = [dir[0] * threshold * scale, dir[1] * threshold * scale];
+    let n = [-dir[1], dir[0]];
+    let l = w.max(h) * 2.0;
+    let t = 2.0;
+    let p1 = [c[0] + n[0] * l + dir[0] * t, c[1] + n[1] * l + dir[1] * t];
+    let p2 = [c[0] - n[0] * l + dir[0] * t, c[1] - n[1] * l + dir[1] * t];
+    let p3 = [c[0] - n[0] * l - dir[0] * t, c[1] - n[1] * l - dir[1] * t];
+    let p4 = [c[0] + n[0] * l - dir[0] * t, c[1] + n[1] * l - dir[1] * t];
+    let mut pb = PathBuilder::new();
+    pb.move_to(p1[0], p1[1]);
+    pb.line_to(p2[0], p2[1]);
+    pb.line_to(p3[0], p3[1]);
+    pb.line_to(p4[0], p4[1]);
+    pb.close();
+    pb.finish()
+}
+
 impl MapRenderer {
     pub fn new(data: &MapData) -> Self {
         let width: u32 = 1600;
@@ -73,6 +126,7 @@ impl MapRenderer {
         let coast_path = build_lines(&data.coast, sx, sy);
 
         let pixmap = Pixmap::new(width, height).expect("failed to allocate map texture");
+        let mask = Mask::new(width, height);
         MapRenderer {
             width,
             height,
@@ -80,10 +134,17 @@ impl MapRenderer {
             region_paths,
             border_paths,
             coast_path,
+            mask,
         }
     }
 
-    pub fn rebuild(&mut self, data: &MapData, owner: &[Option<usize>], countries: &[Country]) {
+    pub fn rebuild(
+        &mut self,
+        data: &MapData,
+        owner: &[Option<usize>],
+        countries: &[Country],
+        fronts: &[FrontView],
+    ) {
         let w = self.width as f32;
         let h = self.height as f32;
 
@@ -168,6 +229,73 @@ impl MapRenderer {
             );
         }
 
+        // In-progress captures: the attacker's colour slowly sweeps across the
+        // contested region from the side facing the front.
+        if !fronts.is_empty() {
+            let mut mask = self.mask.take().unwrap_or_else(|| {
+                Mask::new(self.width, self.height).expect("failed to allocate mask")
+            });
+            for front in fronts {
+                if front.target >= data.regions.len() || front.from >= data.regions.len() {
+                    continue;
+                }
+                let p = front.progress.clamp(0.0, 1.0);
+                if p <= 0.001 {
+                    continue;
+                }
+                let region = &data.regions[front.target];
+                let from = data.regions[front.from].label;
+                let to = region.label;
+                let dx = to[0] - from[0];
+                let dy = to[1] - from[1];
+                let len = (dx * dx + dy * dy).sqrt();
+                if len < 1e-5 {
+                    continue;
+                }
+                let dir = [dx / len, dy / len];
+                let (min, max) = projection_extent(region, dir);
+                let threshold = min + (max - min) * p;
+                let scale = h;
+
+                let Some(clip) = half_plane_path(dir, threshold, scale, w, h) else {
+                    continue;
+                };
+                mask.clear();
+                mask.fill_path(&clip, FillRule::Winding, true, Transform::identity());
+
+                let [r, g, b] = front.color;
+                let alpha = if front.naval { 188 } else { 208 };
+                let mut paint = Paint::default();
+                paint.set_color(Color::from_rgba8(r, g, b, alpha));
+                paint.anti_alias = true;
+                let path = &self.region_paths[front.target];
+                self.pixmap.fill_path(
+                    path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    Some(&mask),
+                );
+
+                // A soft bright line where the two armies currently stand.
+                if let Some(line) = front_line_path(dir, threshold, scale, w, h) {
+                    mask.clear();
+                    mask.fill_path(&line, FillRule::Winding, true, Transform::identity());
+                    let mut edge = Paint::default();
+                    edge.set_color(Color::from_rgba8(255, 244, 214, 190));
+                    edge.anti_alias = true;
+                    self.pixmap.fill_path(
+                        path,
+                        &edge,
+                        FillRule::Winding,
+                        Transform::identity(),
+                        Some(&mask),
+                    );
+                }
+            }
+            self.mask = Some(mask);
+        }
+
         // International borders between regions with different owners.
         let mut border_paint = Paint::default();
         border_paint.set_color(Color::from_rgba8(6, 10, 18, 235));
@@ -236,7 +364,7 @@ mod tests {
     fn dump_preview() {
         let g = Game::new(42);
         let mut r = MapRenderer::new(&g.data);
-        r.rebuild(&g.data, &g.owner, &g.countries);
+        r.rebuild(&g.data, &g.owner, &g.countries, &[]);
         let mut out = format!("P6\n{} {}\n255\n", r.width, r.height).into_bytes();
         let data = r.pixmap.data();
         for px in data.chunks_exact(4) {
@@ -254,7 +382,7 @@ mod tests2 {
     fn inspect_pixels() {
         let g = Game::new(42);
         let mut r = MapRenderer::new(&g.data);
-        r.rebuild(&g.data, &g.owner, &g.countries);
+        r.rebuild(&g.data, &g.owner, &g.countries, &[]);
         let w = r.width as usize; let h = r.height as usize;
         let d = r.pixmap.data();
         for &(fx, fy, name) in &[(0.62f32, 0.68f32, "France"), (0.98, 0.60, "Ukraine"), (0.2, 0.2, "ocean")] {
