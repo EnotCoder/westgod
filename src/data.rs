@@ -168,13 +168,16 @@ fn compute_links(data: &MapData) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
             if j <= i {
                 continue;
             }
-            let same_country = data.regions[i].country == data.regions[j].country;
-            if same_country {
+            // Every region pair matters, including regions of the same
+            // initial country: after conquest a border can appear anywhere.
+            if land[i][j] {
+                land_adj[i].push(j);
+                land_adj[j].push(i);
                 continue;
             }
             let (distance, pa, pb) = closest_points(&data.regions[i], &data.regions[j]);
             // A tiny gap is a simplification artefact of a real land border.
-            if land[i][j] || distance < 0.004 {
+            if distance < 0.004 {
                 land_adj[i].push(j);
                 land_adj[j].push(i);
             } else if sea_route_open(data, i, j, pa, pb) {

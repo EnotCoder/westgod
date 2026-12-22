@@ -5,11 +5,11 @@ use crate::data::{MapData, NEW_COLORS, load_map, parse_hex};
 /// AI wars are intentionally rare: one may start roughly every 140 days, and
 /// never more than a handful are active at once.
 const MAX_AI_WARS: usize = 4;
-const AI_WAR_CHANCE: f32 = 0.007;
+const AI_WAR_CHANCE: f32 = 0.0077;
 const AI_WAR_COOLDOWN: u32 = 45;
 const AI_WAR_MIN_DAY: u32 = 25;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventKind {
     Info,
     War,
@@ -82,6 +82,9 @@ pub struct War {
     /// Last captured region. New fronts are chosen next to it so the war
     /// crawls along one section of the border.
     pub focus: Option<usize>,
+    /// Consecutive days without any possible front (e.g. no shared border or
+    /// sea route left); such a war is ended automatically.
+    pub stalled_days: u32,
 }
 
 pub struct Rng(u64);
@@ -291,6 +294,7 @@ impl Game {
                 start_day: self.day,
                 last_capture_day: self.day,
                 focus: None,
+                stalled_days: 0,
             },
         );
         let (na, nb) = (
@@ -578,14 +582,14 @@ impl Game {
         let r2 = self.rng.range(0.85, 1.15) as f64;
         let naval = front.kind == FrontKind::Naval;
         let target_bonus =
-            self.data.regions[front.target].value as f64 * 2.0 * if naval { 1.5 } else { 1.0 };
-        let eff_att = att_army / wars_att.sqrt() * r1 * if naval { 0.72 } else { 1.0 };
-        let eff_def = (def_army / wars_def.sqrt() * 1.15 + target_bonus) * r2 + 2.0;
+            self.data.regions[front.target].value as f64 * 1.2 * if naval { 1.5 } else { 1.0 };
+        let eff_att = att_army / wars_att.sqrt() * r1 * if naval { 0.78 } else { 1.0 };
+        let eff_def = (def_army / wars_def.sqrt() * 1.08 + target_bonus) * r2 + 1.5;
         let ratio = eff_att / (eff_att + eff_def);
 
-        // Deliberately slow: a region takes several days to fall, so the map
-        // can show the front creeping across it.
-        let inc = (((ratio - 0.30).max(0.0)) * 0.32 + 0.003) * if naval { 0.65 } else { 1.0 };
+        // Smooth but lively: even a tired offensive grinds forward, while a
+        // clear advantage pushes the front across a region in several days.
+        let inc = (((ratio - 0.24).max(0.0)) * 0.55 + 0.012) * if naval { 0.7 } else { 1.0 };
         front.progress += inc as f32;
 
         // Attrition: the weaker side bleeds more.
@@ -636,6 +640,11 @@ impl Game {
         }
         if war.front.is_none() {
             war.front = self.pick_front(&war);
+            if war.front.is_none() {
+                war.stalled_days += 1;
+            } else {
+                war.stalled_days = 0;
+            }
         }
         if let Some(mut front) = war.front.take() {
             let valid = self.owner[front.from] == Some(front.attacker)
@@ -720,10 +729,12 @@ impl Game {
                 };
                 let age = self.day.saturating_sub(war.start_day);
                 let quiet = self.day.saturating_sub(war.last_capture_day);
-                if age > 240 {
+                if war.stalled_days > 10 {
+                    1.0
+                } else if age > 320 {
                     0.008
-                } else if quiet > 90 {
-                    0.006
+                } else if quiet > 140 {
+                    0.004
                 } else {
                     0.0
                 }
@@ -1035,5 +1046,45 @@ mod tests {
             }
         }
         assert!(found, "some country should be out of reach of Iceland");
+    }
+
+    #[test]
+    fn land_links_include_regions_of_the_same_country() {
+        let g = Game::new(42);
+        let same_country_links = g
+            .data
+            .land_adj
+            .iter()
+            .enumerate()
+            .map(|(rid, nbs)| {
+                nbs.iter()
+                    .filter(|&&nb| g.data.regions[rid].country == g.data.regions[nb].country)
+                    .count()
+            })
+            .sum::<usize>();
+        assert!(
+            same_country_links > 500,
+            "internal region borders are needed for wars to keep advancing"
+        );
+    }
+
+    #[test]
+    fn active_war_can_conquer_a_whole_country() {
+        let mut g = Game::new(999);
+        let de = country_id(&g, "DE");
+        let fr = country_id(&g, "FR");
+        assert!(g.declare_war(de, fr));
+        let mut ended = false;
+        for _ in 0..400 {
+            g.tick_day();
+            if !g.alive(de) || !g.alive(fr) {
+                ended = true;
+                break;
+            }
+        }
+        assert!(
+            ended,
+            "a war between neighbours should keep pushing instead of stalling"
+        );
     }
 }
