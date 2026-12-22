@@ -102,6 +102,8 @@ pub struct App {
     view_target_params: Option<ViewParams>,
     view_target_since: f64,
     view_stale: bool,
+    /// Clean map mode (toggled with H): hide all UI, labels and markers.
+    map_only: bool,
     rendered_version: u64,
     rendered_front_key: u64,
     start: Instant,
@@ -247,6 +249,7 @@ impl App {
             view_target_params: None,
             view_target_since: 0.0,
             view_stale: false,
+            map_only: false,
             start: Instant::now(),
             view_zoom: 1.0,
             view_pan: Vec2::ZERO,
@@ -588,11 +591,12 @@ impl App {
         if ctx.wants_keyboard_input() {
             return;
         }
-        let (space, esc, r, k1, k2, k3, k4, k5) = ctx.input(|i| {
+        let (space, esc, r, h, k1, k2, k3, k4, k5) = ctx.input(|i| {
             (
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::R),
+                i.key_pressed(Key::H),
                 i.key_pressed(Key::Num1),
                 i.key_pressed(Key::Num2),
                 i.key_pressed(Key::Num3),
@@ -602,6 +606,9 @@ impl App {
         });
         if space {
             self.paused = !self.paused;
+        }
+        if h {
+            self.map_only = !self.map_only;
         }
         if esc {
             self.cancel_action();
@@ -1544,7 +1551,7 @@ impl App {
     fn hint_text(&self) -> String {
         match self.tool {
             Tool::Cursor => {
-                "Клик — выбрать область · Колесо — масштаб · Перетаскивание — сдвиг карты"
+                "Клик — выбрать область · Колесо — масштаб · Перетаскивание — сдвиг карты · H — только карта"
                     .to_string()
             }
             Tool::Assign => match self.paint_target {
@@ -1817,6 +1824,12 @@ impl App {
                 CursorIcon::Crosshair
             };
             ctx.set_cursor_icon(icon);
+        }
+
+        // Clean map mode: leave only the rendered map, without labels, markers
+        // or other overlays.
+        if self.map_only {
+            return;
         }
 
         // ---- Overlays -----------------------------------------------------
@@ -2355,33 +2368,35 @@ impl eframe::App for App {
         self.simulate(ctx);
         self.rebuild_texture_if_needed(ctx);
 
-        let top_frame = egui::Frame::new()
-            .fill(PANEL_BG)
-            .inner_margin(egui::Margin::symmetric(12, 8))
-            .stroke(Stroke::new(1.0_f32, BORDER));
-        egui::TopBottomPanel::top("top_bar")
-            .frame(top_frame)
-            .show(ctx, |ui| self.show_top(ui));
+        if !self.map_only {
+            let top_frame = egui::Frame::new()
+                .fill(PANEL_BG)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .stroke(Stroke::new(1.0_f32, BORDER));
+            egui::TopBottomPanel::top("top_bar")
+                .frame(top_frame)
+                .show(ctx, |ui| self.show_top(ui));
 
-        let side_frame = egui::Frame::new()
-            .fill(PANEL_BG)
-            .inner_margin(egui::Margin::symmetric(10, 10));
-        let win_w = ctx.screen_rect().width();
-        let (left_w, right_w) = if win_w < 1120.0 {
-            (206.0, 268.0)
-        } else {
-            (262.0, 332.0)
-        };
-        egui::SidePanel::left("left_panel")
-            .resizable(false)
-            .exact_width(left_w)
-            .frame(side_frame)
-            .show(ctx, |ui| self.show_left(ui));
-        egui::SidePanel::right("right_panel")
-            .resizable(false)
-            .exact_width(right_w)
-            .frame(side_frame)
-            .show(ctx, |ui| self.show_right(ui));
+            let side_frame = egui::Frame::new()
+                .fill(PANEL_BG)
+                .inner_margin(egui::Margin::symmetric(10, 10));
+            let win_w = ctx.screen_rect().width();
+            let (left_w, right_w) = if win_w < 1120.0 {
+                (206.0, 268.0)
+            } else {
+                (262.0, 332.0)
+            };
+            egui::SidePanel::left("left_panel")
+                .resizable(false)
+                .exact_width(left_w)
+                .frame(side_frame)
+                .show(ctx, |ui| self.show_left(ui));
+            egui::SidePanel::right("right_panel")
+                .resizable(false)
+                .exact_width(right_w)
+                .frame(side_frame)
+                .show(ctx, |ui| self.show_right(ui));
+        }
 
         let map_frame = egui::Frame::new()
             .fill(Color32::from_rgb(5, 10, 19))

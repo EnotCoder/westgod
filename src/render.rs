@@ -10,6 +10,18 @@ use crate::game::{Country, FrontView};
 const SCALE: f32 = 1600.0;
 pub const BASE_WIDTH: u32 = 1600;
 
+// Screen-space stroke widths (in points, multiplied by DPR) for zoomed views.
+// They match the base map's appearance at the zoom threshold and stay clearly
+// visible instead of becoming hairline-thin when zooming in.
+const VIEW_THIN_PX: f32 = 1.0;
+const VIEW_BORDER_PX: f32 = 2.8;
+// Region fills are stroked with their own color underneath the outlines to
+// seal anti-aliasing seams and tiny polygon gaps between neighbours.
+const VIEW_SEAL_PX: f32 = 2.8;
+const VIEW_COAST_PX: f32 = 2.4;
+const VIEW_COAST_GLOW_PX: f32 = 8.0;
+const VIEW_FRONT_LINE_PX: f32 = 2.0;
+
 /// A zoomed-in view rendered directly at screen resolution, so the map stays
 /// sharp instead of being stretched from the base texture.
 #[derive(Clone, Copy, Debug)]
@@ -667,7 +679,7 @@ impl MapRenderer {
             paint.set_color(Color::from_rgba8(80, 160, 255, 26));
             paint.anti_alias = true;
             let stroke = Stroke {
-                width: 7.0 * dpr / k,
+                width: VIEW_COAST_GLOW_PX * dpr / k,
                 line_cap: LineCap::Round,
                 line_join: LineJoin::Round,
                 ..Default::default()
@@ -683,7 +695,7 @@ impl MapRenderer {
             paint.set_color(Color::from_rgba8(5, 10, 18, 245));
             paint.anti_alias = true;
             let stroke = Stroke {
-                width: 1.3 * dpr / k,
+                width: VIEW_COAST_PX * dpr / k,
                 line_join: LineJoin::Round,
                 line_cap: LineCap::Round,
                 ..Default::default()
@@ -694,8 +706,14 @@ impl MapRenderer {
         let mut pixmap = background.clone();
         let mut mask = Mask::new(w, h).expect("failed to allocate mask");
 
-        let (thin_paint, thin_stroke) = thin_stroke_base(0.7 * dpr / k);
-        let (border_paint, border_stroke) = border_stroke_base(1.8 * dpr / k);
+        let (thin_paint, thin_stroke) = thin_stroke_base(VIEW_THIN_PX * dpr / k);
+        let (border_paint, border_stroke) = border_stroke_base(VIEW_BORDER_PX * dpr / k);
+        let seal_stroke = Stroke {
+            width: VIEW_SEAL_PX * dpr / k,
+            line_join: LineJoin::Round,
+            line_cap: LineCap::Round,
+            ..Default::default()
+        };
         let mut fill_paint = Paint::default();
         fill_paint.anti_alias = true;
 
@@ -705,6 +723,8 @@ impl MapRenderer {
             .map(|r| Self::world_bbox_visible(r.bbox, params.world))
             .collect();
 
+        // Fills first, with a same-color stroke that closes seams between
+        // adjacent region polygons.
         for rid in 0..data.regions.len() {
             if !visible[rid] {
                 continue;
@@ -712,10 +732,23 @@ impl MapRenderer {
             fill_paint.set_color(region_color(owner[rid], rid, countries));
             let path = &self.region_paths[rid];
             pixmap.fill_path(path, &fill_paint, FillRule::Winding, transform, None);
-            pixmap.stroke_path(path, &thin_paint, &thin_stroke, transform, None);
+            pixmap.stroke_path(path, &fill_paint, &seal_stroke, transform, None);
+        }
+        // Subtle internal region outlines go on top of all fills.
+        for rid in 0..data.regions.len() {
+            if !visible[rid] {
+                continue;
+            }
+            pixmap.stroke_path(
+                &self.region_paths[rid],
+                &thin_paint,
+                &thin_stroke,
+                transform,
+                None,
+            );
         }
 
-        let line_half = 1.8 * dpr / k;
+        let line_half = VIEW_FRONT_LINE_PX * dpr / k;
         for front in fronts {
             if visible.get(front.target).copied().unwrap_or(false) {
                 paint_front_overlay_on(
@@ -811,8 +844,14 @@ impl MapRenderer {
         let (base_sx, base_sy) = (self.base_sx, self.base_sy);
         let (base_w, base_h) = (self.width as f32, self.height as f32);
 
-        let (thin_paint, thin_stroke) = thin_stroke_base(0.7 * dpr / k);
-        let (border_paint, border_stroke) = border_stroke_base(1.8 * dpr / k);
+        let (thin_paint, thin_stroke) = thin_stroke_base(VIEW_THIN_PX * dpr / k);
+        let (border_paint, border_stroke) = border_stroke_base(VIEW_BORDER_PX * dpr / k);
+        let seal_stroke = Stroke {
+            width: VIEW_SEAL_PX * dpr / k,
+            line_join: LineJoin::Round,
+            line_cap: LineCap::Round,
+            ..Default::default()
+        };
         let mut erase_stroke = border_stroke.clone();
         erase_stroke.width *= 1.15;
 
@@ -826,16 +865,27 @@ impl MapRenderer {
         let mut fill_paint = Paint::default();
         fill_paint.anti_alias = true;
 
-        // 1. Opaque base fill for every affected region.
+        // 1. Opaque base fill for every affected region, plus a same-color
+        //    stroke that seals seams along its boundary.
         for &rid in &active {
             fill_paint.set_color(region_color(owner[rid], rid, countries));
             let path = &region_paths[rid];
             pixmap.fill_path(path, &fill_paint, FillRule::Winding, transform, None);
-            pixmap.stroke_path(path, &thin_paint, &thin_stroke, transform, None);
+            pixmap.stroke_path(path, &fill_paint, &seal_stroke, transform, None);
+        }
+        // 1b. Subtle internal region outlines on top of all fills.
+        for &rid in &active {
+            pixmap.stroke_path(
+                &region_paths[rid],
+                &thin_paint,
+                &thin_stroke,
+                transform,
+                None,
+            );
         }
 
         // 2. In-progress captures drawn over the base fill of their target.
-        let line_half = 1.8 * dpr / k;
+        let line_half = VIEW_FRONT_LINE_PX * dpr / k;
         for front in fronts {
             if active_flag.get(front.target).copied().unwrap_or(false) {
                 paint_front_overlay_on(
@@ -1095,3 +1145,4 @@ mod view_tests {
         }
     }
 }
+
