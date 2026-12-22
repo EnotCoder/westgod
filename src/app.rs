@@ -994,10 +994,14 @@ impl App {
                 );
                 ui.end_row();
                 ui.label(RichText::new("Столица").size(12.5).color(TEXT_DIM));
-                let cap_name = c
-                    .capital
-                    .map(|r| self.game.data.regions[r].name.clone())
-                    .unwrap_or_else(|| "—".to_string());
+                let cap_name = if !c.capital_name.is_empty() {
+                    c.capital_name.clone()
+                } else {
+                    c.capital
+                        .and_then(|r| self.game.data.regions.get(r))
+                        .map(|r| r.name.clone())
+                        .unwrap_or_else(|| "—".to_string())
+                };
                 ui.label(RichText::new(cap_name).size(12.5).color(TEXT));
                 ui.end_row();
             });
@@ -1434,6 +1438,39 @@ impl App {
         }
     }
 
+    fn owns_world_point(&self, cid: usize, p: [f32; 2]) -> bool {
+        region_at(&self.game.data, p[0], p[1])
+            .map_or(false, |rid| self.game.owner[rid] == Some(cid))
+    }
+
+    /// Pick a label anchor that is always on the country's current territory.
+    fn country_label_pos(&self, cid: usize, owned: &[usize]) -> [f32; 2] {
+        if cid < self.game.data.countries.len() {
+            let lp = self.game.data.countries[cid].label;
+            if self.owns_world_point(cid, lp) {
+                return lp;
+            }
+        }
+        let cnt = owned.len().max(1) as f32;
+        let mut x = 0.0f32;
+        let mut y = 0.0f32;
+        for &rid in owned {
+            let l = self.game.data.regions[rid].label;
+            x += l[0];
+            y += l[1];
+        }
+        let avg = [x / cnt, y / cnt];
+        if self.owns_world_point(cid, avg) {
+            return avg;
+        }
+        owned
+            .iter()
+            .copied()
+            .max_by_key(|&rid| self.game.data.regions[rid].value)
+            .map(|rid| self.game.data.regions[rid].label)
+            .unwrap_or(avg)
+    }
+
     fn draw_region_outline(
         painter: &egui::Painter,
         xf: &Xf,
@@ -1774,6 +1811,37 @@ impl App {
         // Country labels.
         let zoom = self.view_zoom;
         let label_size = 12.0 + 0.35 * (zoom - 1.0).min(5.0);
+        let cap_r = 3.3 + 0.55 * (zoom - 1.0).min(4.0);
+        let cap_font_size = 10.5 + 0.4 * (zoom - 1.0).min(4.0);
+        let in_bounds = |r: Rect| {
+            r.left() >= rect.left() + 4.0
+                && r.right() <= rect.right() - 4.0
+                && r.top() >= rect.top() + 4.0
+                && r.bottom() <= rect.bottom() - 4.0
+        };
+
+        // Reserve screen space for capital markers before placing country names.
+        let mut capital_boxes: Vec<Rect> = Vec::new();
+        for cid in 0..self.game.countries.len() {
+            let c = &self.game.countries[cid];
+            if !c.alive || c.capital.is_none() {
+                continue;
+            }
+            let Some(pos) = c.capital_pos else { continue };
+            let sp = xf.world_to_screen(pos);
+            if !rect.contains(sp) {
+                continue;
+            }
+            let selected = self.selected_country == Some(cid);
+            let r = if selected { cap_r + 1.2 } else { cap_r };
+            let half = r + 2.4;
+            capital_boxes.push(Rect::from_center_size(
+                sp,
+                vec2(half * 2.0, half * 2.0),
+            ));
+        }
+
+        let mut occupied: Vec<Rect> = Vec::new();
         for cid in 0..self.game.countries.len() {
             let c = &self.game.countries[cid];
             if !c.alive {
@@ -1825,32 +1893,60 @@ impl App {
                 }
             }
 
-            let mut pos = None;
-            if cid < self.game.data.countries.len() && n >= 3 && !selected {
-                let lp = self.game.data.countries[cid].label;
-                if let Some(rid) = region_at(&self.game.data, lp[0], lp[1]) {
-                    if self.game.owner[rid] == Some(cid) {
-                        pos = Some(lp);
-                    }
-                }
-            }
-            let pos = pos.unwrap_or_else(|| {
-                let mut x = 0.0f32;
-                let mut y = 0.0f32;
-                for &rid in owned {
-                    let l = self.game.data.regions[rid].label;
-                    x += l[0];
-                    y += l[1];
-                }
-                let cnt = n as f32;
-                [x / cnt, y / cnt]
-            });
+            let pos = self.country_label_pos(cid, owned);
             let sp = xf.world_to_screen(pos);
             if !rect.shrink(8.0).contains(sp) {
                 continue;
             }
             let size = galley.size();
-            let gpos = sp - size * 0.5;
+            // Try the anchor first, then shift away from capital markers and
+            // already placed labels so the text stays readable.
+            let clear_y = th * 0.5 + cap_r + 9.0;
+            let clear_x = tw * 0.5 + cap_r + 7.0;
+            let candidates = [
+                sp,
+                sp + vec2(0.0, -clear_y),
+                sp + vec2(0.0, clear_y),
+                sp + vec2(-clear_x, 0.0),
+                sp + vec2(clear_x, 0.0),
+                sp + vec2(0.0, -2.0 * clear_y),
+                sp + vec2(0.0, 2.0 * clear_y),
+                sp + vec2(-clear_x, -clear_y),
+                sp + vec2(clear_x, -clear_y),
+                sp + vec2(-clear_x, clear_y),
+                sp + vec2(clear_x, clear_y),
+            ];
+            let mut chosen = None;
+            for center in candidates.iter().copied() {
+                let rr = Rect::from_min_size(center - size * 0.5, size);
+                if !in_bounds(rr) {
+                    continue;
+                }
+                if capital_boxes.iter().any(|cb| cb.intersects(rr)) {
+                    continue;
+                }
+                if occupied.iter().any(|o| o.expand(1.5).intersects(rr)) {
+                    continue;
+                }
+                chosen = Some(rr);
+                break;
+            }
+            if chosen.is_none() {
+                // Prefer overlapping another label over covering a capital marker.
+                for center in candidates.iter().copied() {
+                    let rr = Rect::from_min_size(center - size * 0.5, size);
+                    if !in_bounds(rr) {
+                        continue;
+                    }
+                    if capital_boxes.iter().any(|cb| cb.intersects(rr)) {
+                        continue;
+                    }
+                    chosen = Some(rr);
+                    break;
+                }
+            }
+            let fallback = Rect::from_min_size(sp - size * 0.5, size);
+            let gpos = chosen.unwrap_or(fallback).min;
             let shadow = painter.layout_no_wrap(
                 c.name.clone(),
                 self.bold(font_size),
@@ -1863,6 +1959,114 @@ impl App {
                 Color32::WHITE
             };
             painter.galley(gpos, galley, txt_col);
+            occupied.push(Rect::from_min_size(gpos, size).expand(2.5));
+        }
+
+        // Capital markers and labels.
+        let mut capitals: Vec<usize> = (0..self.game.countries.len())
+            .filter(|&cid| {
+                self.game.countries[cid].alive && self.game.countries[cid].capital.is_some()
+            })
+            .collect();
+        capitals.sort_by(|&a, &b| {
+            let sa = (Some(a) == self.selected_country) as u8;
+            let sb = (Some(b) == self.selected_country) as u8;
+            sb.cmp(&sa)
+                .then_with(|| self.game.owned[b].len().cmp(&self.game.owned[a].len()))
+        });
+
+        // Markers first, so every living capital is visible even if its label is hidden.
+        for &cid in &capitals {
+            let c = &self.game.countries[cid];
+            let Some(pos) = c.capital_pos else { continue };
+            let sp = xf.world_to_screen(pos);
+            if !rect.contains(sp) {
+                continue;
+            }
+            let selected = self.selected_country == Some(cid);
+            let r = if selected { cap_r + 1.2 } else { cap_r };
+            painter.circle_filled(sp, r + 1.7, Color32::from_rgba_unmultiplied(4, 8, 14, 235));
+            painter.circle_filled(
+                sp,
+                r,
+                if selected {
+                    ACCENT
+                } else {
+                    Color32::from_rgb(255, 226, 142)
+                },
+            );
+            painter.circle_filled(sp, (r * 0.38).max(1.0), Color32::from_rgb(32, 25, 12));
+        }
+
+        // Capital names with collision avoidance and a compact dark pill for contrast.
+        for &cid in &capitals {
+            let c = &self.game.countries[cid];
+            let Some(pos) = c.capital_pos else { continue };
+            let sp = xf.world_to_screen(pos);
+            if !rect.contains(sp) {
+                continue;
+            }
+            let name = if !c.capital_name.is_empty() {
+                c.capital_name.clone()
+            } else {
+                c.capital
+                    .and_then(|rid| self.game.data.regions.get(rid))
+                    .map(|r| r.name.clone())
+                    .unwrap_or_default()
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let selected = self.selected_country == Some(cid);
+            let text_col = if selected {
+                ACCENT
+            } else {
+                Color32::from_rgb(255, 242, 212)
+            };
+            let galley = painter.layout_no_wrap(name, self.bold(cap_font_size), text_col);
+            let pad = vec2(5.0, 2.0);
+            let size = galley.size() + pad * 2.0;
+            let r = if selected { cap_r + 1.9 } else { cap_r + 1.7 };
+            let candidates = [
+                pos2(sp.x + r + 3.0, sp.y - size.y * 0.5),
+                pos2(sp.x - r - 3.0 - size.x, sp.y - size.y * 0.5),
+                pos2(sp.x - size.x * 0.5, sp.y + r + 3.0),
+                pos2(sp.x - size.x * 0.5, sp.y - r - 3.0 - size.y),
+            ];
+            let mut chosen = None;
+            for tl in candidates {
+                let rr = Rect::from_min_size(tl, size);
+                if !in_bounds(rr) {
+                    continue;
+                }
+                if occupied.iter().all(|o| !o.expand(1.5).intersects(rr)) {
+                    chosen = Some(rr);
+                    break;
+                }
+            }
+            if chosen.is_none() && selected {
+                let mut tl = candidates[0];
+                tl.x = tl.x.clamp(rect.left() + 4.0, (rect.right() - 4.0 - size.x).max(rect.left() + 4.0));
+                tl.y = tl.y.clamp(rect.top() + 4.0, (rect.bottom() - 4.0 - size.y).max(rect.top() + 4.0));
+                chosen = Some(Rect::from_min_size(tl, size));
+            }
+            let Some(lr) = chosen else { continue };
+            occupied.push(lr.expand(1.5));
+            painter.rect_filled(lr, 4.0, Color32::from_rgba_unmultiplied(7, 13, 24, 205));
+            painter.rect_stroke(
+                lr,
+                4.0,
+                Stroke::new(
+                    0.9_f32,
+                    if selected {
+                        Color32::from_rgba_unmultiplied(255, 201, 92, 185)
+                    } else {
+                        Color32::from_rgba_unmultiplied(128, 146, 170, 110)
+                    },
+                ),
+                StrokeKind::Inside,
+            );
+            painter.galley(lr.min + pad, galley, text_col);
         }
 
         // Hint pill at the top of the map.

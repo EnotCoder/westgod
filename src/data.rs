@@ -12,12 +12,17 @@ pub struct RegionDef {
 
 #[derive(Deserialize, Clone)]
 pub struct CountryDef {
+    #[allow(dead_code)]
     pub code: String,
     pub name: String,
     #[allow(dead_code)]
     pub name_en: String,
     pub color: String,
     pub label: [f32; 2],
+    #[serde(default)]
+    pub capital_name: String,
+    #[serde(default)]
+    pub capital_label: Option<[f32; 2]>,
 }
 
 #[derive(Deserialize, Clone)]

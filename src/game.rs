@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::data::{MapData, NEW_COLORS, load_map, parse_hex};
+use crate::data::{MapData, NEW_COLORS, load_map, parse_hex, region_at};
 
 /// AI wars are intentionally rare: one may start roughly every 140 days, and
 /// never more than a handful are active at once.
@@ -31,6 +31,8 @@ pub struct Country {
     pub color: [u8; 3],
     pub army: f64,
     pub capital: Option<usize>,
+    pub capital_name: String,
+    pub capital_pos: Option<[f32; 2]>,
     pub alive: bool,
 }
 
@@ -156,15 +158,38 @@ impl Game {
             .countries
             .iter()
             .enumerate()
-            .map(|(cid, cd)| Country {
-                name: cd.name.clone(),
-                color: parse_hex(&cd.color),
-                army: 0.0,
-                capital: owned[cid]
-                    .iter()
-                    .copied()
-                    .max_by_key(|&rid| data.regions[rid].value),
-                alive: true,
+            .map(|(cid, cd)| {
+                let real_capital = cd
+                    .capital_label
+                    .and_then(|p| region_at(&data, p[0], p[1]))
+                    .filter(|&rid| data.regions[rid].country == cid);
+                let capital = real_capital.or_else(|| {
+                    owned[cid]
+                        .iter()
+                        .copied()
+                        .max_by_key(|&rid| data.regions[rid].value)
+                });
+                let (capital_name, capital_pos) = if let Some(rid) = real_capital {
+                    let name = if cd.capital_name.is_empty() {
+                        data.regions[rid].name.clone()
+                    } else {
+                        cd.capital_name.clone()
+                    };
+                    (name, cd.capital_label)
+                } else if let Some(rid) = capital {
+                    (data.regions[rid].name.clone(), Some(data.regions[rid].label))
+                } else {
+                    (String::new(), None)
+                };
+                Country {
+                    name: cd.name.clone(),
+                    color: parse_hex(&cd.color),
+                    army: 0.0,
+                    capital,
+                    capital_name,
+                    capital_pos,
+                    alive: true,
+                }
             })
             .collect();
         let mut game = Game {
@@ -334,15 +359,29 @@ impl Game {
         if let Some(n) = new_owner {
             self.owned[n].push(rid);
             if self.countries[n].capital.is_none() {
+                let name = self.data.regions[rid].name.clone();
+                let label = self.data.regions[rid].label;
                 self.countries[n].capital = Some(rid);
+                self.countries[n].capital_name = name;
+                self.countries[n].capital_pos = Some(label);
             }
         }
         if let Some(o) = old {
             if self.countries[o].capital == Some(rid) {
-                self.countries[o].capital = self.owned[o]
+                let next = self.owned[o]
                     .iter()
                     .copied()
                     .max_by_key(|&r| self.data.regions[r].value);
+                self.countries[o].capital = next;
+                if let Some(r) = next {
+                    let name = self.data.regions[r].name.clone();
+                    let label = self.data.regions[r].label;
+                    self.countries[o].capital_name = name;
+                    self.countries[o].capital_pos = Some(label);
+                } else {
+                    self.countries[o].capital_name.clear();
+                    self.countries[o].capital_pos = None;
+                }
             }
         }
         self.map_version = self.map_version.wrapping_add(1);
@@ -360,6 +399,8 @@ impl Game {
             self.countries[old].alive = false;
             self.countries[old].army = 0.0;
             self.countries[old].capital = None;
+            self.countries[old].capital_name.clear();
+            self.countries[old].capital_pos = None;
             let name = self.countries[old].name.clone();
             self.log(
                 EventKind::Death,
@@ -375,7 +416,14 @@ impl Game {
         }
         self.countries[cid].alive = true;
         if self.countries[cid].capital.is_none() {
-            self.countries[cid].capital = self.owned[cid].first().copied();
+            let cap = self.owned[cid].first().copied();
+            self.countries[cid].capital = cap;
+            if let Some(rid) = cap {
+                let name = self.data.regions[rid].name.clone();
+                let label = self.data.regions[rid].label;
+                self.countries[cid].capital_name = name;
+                self.countries[cid].capital_pos = Some(label);
+            }
         }
         let min_army = self.max_army(cid) * 0.4;
         if self.countries[cid].army < min_army {
@@ -442,11 +490,15 @@ impl Game {
         let num = self.next_country_num;
         self.next_country_num += 1;
         let color = self.pick_new_color(rid);
+        let capital_name = self.data.regions[rid].name.clone();
+        let capital_pos = self.data.regions[rid].label;
         self.countries.push(Country {
             name: format!("Новая страна {}", num),
             color,
             army: 0.0,
             capital: Some(rid),
+            capital_name,
+            capital_pos: Some(capital_pos),
             alive: true,
         });
         self.owned.push(Vec::new());
@@ -883,10 +935,22 @@ mod tests {
     #[test]
     fn map_loads_with_regions_and_adjacency() {
         let g = Game::new(42);
-        assert_eq!(g.data.regions.len(), 759);
-        assert_eq!(g.data.countries.len(), 47);
+        assert_eq!(g.data.regions.len(), 730);
+        assert_eq!(g.data.countries.len(), 46);
         assert!(g.data.adj.iter().all(|a| !a.is_empty()));
         assert!(g.countries.iter().all(|c| c.alive));
+        // Microstates are represented by one region each, and Vatican is gone.
+        for code in ["AD", "LI", "LU", "MC", "MT", "SM"] {
+            let cid = g
+                .data
+                .countries
+                .iter()
+                .position(|c| c.code == code)
+                .unwrap();
+            assert_eq!(g.owned[cid].len(), 1, "{code} should be a single region");
+        }
+        assert!(g.data.countries.iter().all(|c| c.code != "VA"));
+        assert!(g.countries.iter().all(|c| c.capital.is_some()));
         assert!(g.data.land_adj.iter().any(|a| !a.is_empty()));
         assert!(g.data.sea_adj.iter().any(|a| !a.is_empty()));
     }

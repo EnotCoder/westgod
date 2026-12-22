@@ -68,13 +68,65 @@ COUNTRIES = {
     "TUR": ("TR", "Турция"),
     "UKR": ("UA", "Украина"),
     "GBR": ("GB", "Великобритания"),
-    "VAT": ("VA", "Ватикан"),
     "CYP": ("CY", "Кипр"),
 }
 
 # Countries whose admin-1 units are too small/fragmented are grouped into
 # their higher level statistical region (Natural Earth "region" field).
-MERGE_BY_REGION = {"FRA", "ITA", "GBR", "ESP", "LVA", "SVN", "MLT", "MKD", "IRL", "KOS", "HUN"}
+MERGE_BY_REGION = {"FRA", "ITA", "GBR", "ESP", "LVA", "SVN", "MKD", "IRL", "KOS", "HUN"}
+
+# Microstates are never split into several regions: each is a single region.
+SINGLE_REGION = {"AND", "LIE", "LUX", "MCO", "MLT", "SMR"}
+
+# Capital cities (Russian name, longitude, latitude).
+CAPITALS = {
+    "AL": ("Тирана", 19.8187, 41.3275),
+    "AD": ("Андорра-ла-Велья", 1.5218, 42.5063),
+    "AT": ("Вена", 16.3738, 48.2082),
+    "BY": ("Минск", 27.5615, 53.9006),
+    "BE": ("Брюссель", 4.3517, 50.8503),
+    "BA": ("Сараево", 18.4131, 43.8563),
+    "BG": ("София", 23.3219, 42.6977),
+    "HR": ("Загреб", 15.9819, 45.8150),
+    "CZ": ("Прага", 14.4378, 50.0755),
+    "DK": ("Копенгаген", 12.5683, 55.6761),
+    "EE": ("Таллин", 24.7536, 59.4370),
+    "FI": ("Хельсинки", 24.9384, 60.1699),
+    "FR": ("Париж", 2.3522, 48.8566),
+    "DE": ("Берлин", 13.4050, 52.5200),
+    "GR": ("Афины", 23.7275, 37.9838),
+    "HU": ("Будапешт", 19.0402, 47.4979),
+    "IS": ("Рейкьявик", -21.9426, 64.1466),
+    "IE": ("Дублин", -6.2603, 53.3498),
+    "IT": ("Рим", 12.4964, 41.9028),
+    "XK": ("Приштина", 21.1655, 42.6629),
+    "LV": ("Рига", 24.1052, 56.9496),
+    "LI": ("Вадуц", 9.5209, 47.1410),
+    "LT": ("Вильнюс", 25.2797, 54.6872),
+    "LU": ("Люксембург", 6.1319, 49.6116),
+    "MT": ("Валлетта", 14.5146, 35.8989),
+    "MD": ("Кишинёв", 28.8638, 47.0105),
+    "MC": ("Монако", 7.4246, 43.7384),
+    "ME": ("Подгорица", 19.2594, 42.4304),
+    "NL": ("Амстердам", 4.9041, 52.3676),
+    "MK": ("Скопье", 21.4314, 41.9973),
+    "NO": ("Осло", 10.7522, 59.9139),
+    "PL": ("Варшава", 21.0122, 52.2297),
+    "PT": ("Лиссабон", -9.1393, 38.7223),
+    "RO": ("Бухарест", 26.1025, 44.4268),
+    "RU": ("Москва", 37.6173, 55.7558),
+    "SM": ("Сан-Марино", 12.4578, 43.9424),
+    "RS": ("Белград", 20.4573, 44.7872),
+    "SK": ("Братислава", 17.1077, 48.1486),
+    "SI": ("Любляна", 14.5058, 46.0569),
+    "ES": ("Мадрид", -3.7038, 40.4168),
+    "SE": ("Стокгольм", 18.0686, 59.3293),
+    "CH": ("Берн", 7.4474, 46.9480),
+    "TR": ("Анкара", 32.8597, 39.9334),
+    "UA": ("Киев", 30.5234, 50.4501),
+    "GB": ("Лондон", -0.1276, 51.5072),
+    "CY": ("Никосия", 33.3823, 35.1856),
+}
 
 # Bounding box of the map (Europe, including European Russia and Turkey).
 LON_MIN, LON_MAX = -25.5, 45.5
@@ -197,7 +249,9 @@ def main():
         if geom is None or geom.is_empty:
             continue
 
-        if code in MERGE_BY_REGION:
+        if code in SINGLE_REGION:
+            key = "__single__"
+        elif code in MERGE_BY_REGION:
             key = p.get("region") or f"__none__{p.get('adm1_code') or p.get('name')}"
             if key == "Norte, Centro":  # Portugal quirk (not merged anyway)
                 key = p.get("name")
@@ -252,7 +306,9 @@ def main():
     names = {}
     for k in region_keys:
         code, key = k
-        if code in MERGE_BY_REGION:
+        if code in SINGLE_REGION:
+            name = COUNTRIES[code][1]
+        elif code in MERGE_BY_REGION:
             if str(key).startswith("__none__"):
                 name = meta[k]["names"][0]
             else:
@@ -452,17 +508,65 @@ def main():
             proj_xy = proj_fwd(lx, ly)
         if c in LABEL_OVERRIDE or c in label_xy and label_xy[c] is not None:
             proj_xy = proj_fwd(lx, ly)
+        cap_name, cap_lon, cap_lat = CAPITALS[iso2]
+        cap_xy = proj_fwd(cap_lon, cap_lat)
         countries_out.append({
             "code": iso2,
             "name": name_ru,
             "name_en": c,
             "color": color_of[c],
             "label": [rnd(proj_xy[0]), rnd(proj_xy[1])],
+            "capital_name": cap_name,
+            "capital_label": [rnd(cap_xy[0]), rnd(cap_xy[1])],
         })
 
     for r in regions_out:
         r["country"] = code_to_id[r["code"]]
         del r["code"]
+
+    # Make sure every capital marker sits inside its own country (some capitals
+    # like Nicosia, Copenhagen and Valletta fall on coasts/buffer zones).
+    def point_in_ring(ring, x, y):
+        inside = False
+        j = len(ring) - 1
+        for i in range(len(ring)):
+            xi, yi = ring[i]
+            xj, yj = ring[j]
+            if ((yi > y) != (yj > y)) and (
+                x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi
+            ):
+                inside = not inside
+            j = i
+        return inside
+
+    def region_at_projected(x, y):
+        best = None
+        for ri, r in enumerate(regions_out):
+            b = r["bbox"]
+            if x < b[0] or x > b[2] or y < b[1] or y > b[3]:
+                continue
+            if any(point_in_ring(p, x, y) for p in r["polys"]):
+                area = (b[2] - b[0]) * (b[3] - b[1])
+                if best is None or area < best[1]:
+                    best = (ri, area)
+        return best[0] if best else None
+
+    for ci, co in enumerate(countries_out):
+        cl = co["capital_label"]
+        ri = region_at_projected(cl[0], cl[1])
+        if ri is None or regions_out[ri]["country"] != ci:
+            best = None
+            for rj, r in enumerate(regions_out):
+                if r["country"] != ci:
+                    continue
+                b = r["bbox"]
+                dx = max(b[0] - cl[0], 0.0, cl[0] - b[2])
+                dy = max(b[1] - cl[1], 0.0, cl[1] - b[3])
+                dist = dx * dx + dy * dy
+                if best is None or dist < best[0]:
+                    best = (dist, rj)
+            if best is not None:
+                co["capital_label"] = list(regions_out[best[1]]["label"])
 
     # ---- Coastline and shared (land) borders -----------------------------
     def lines_of(geom):

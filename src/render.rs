@@ -4,7 +4,7 @@ use tiny_skia::{
     PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
-use crate::data::{MapData, parse_hex};
+use crate::data::MapData;
 use crate::game::{Country, FrontView};
 
 const SCALE: f32 = 1600.0;
@@ -537,13 +537,6 @@ impl MapRenderer {
 
 fn empty_path() -> Path {
     PathBuilder::new().finish().unwrap()
-}
-
-/// Helper used by the UI to turn a hex color into egui colors.
-#[allow(dead_code)]
-pub fn hex_color(s: &str) -> eframe::egui::Color32 {
-    let [r, g, b] = parse_hex(s);
-    eframe::egui::Color32::from_rgb(r, g, b)
 }
 
 #[cfg(test)]
