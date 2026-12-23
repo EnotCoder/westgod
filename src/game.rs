@@ -87,6 +87,9 @@ pub struct War {
     /// Consecutive days without any possible front (e.g. no shared border or
     /// sea route left); such a war is ended automatically.
     pub stalled_days: u32,
+    /// Days the current offensive has failed to move; after a while the
+    /// initiative passes to the other side (or another stretch of border).
+    pub front_stall_days: u32,
 }
 
 pub struct Rng(u64);
@@ -177,7 +180,10 @@ impl Game {
                     };
                     (name, cd.capital_label)
                 } else if let Some(rid) = capital {
-                    (data.regions[rid].name.clone(), Some(data.regions[rid].label))
+                    (
+                        data.regions[rid].name.clone(),
+                        Some(data.regions[rid].label),
+                    )
                 } else {
                     (String::new(), None)
                 };
@@ -259,8 +265,45 @@ impl Game {
         })
     }
 
+    /// Maximum standing army a country can support with its current lands.
     pub fn max_army(&self, cid: usize) -> f64 {
-        30.0 + self.total_value(cid) * 5.0
+        20.0 + self.total_value(cid) * 3.5 + self.owned[cid].len() as f64 * 1.5
+    }
+
+    /// How many soldiers a country raises per day. Growth has diminishing
+    /// returns with size so large empires cannot instantly replace losses.
+    pub fn army_growth(&self, cid: usize) -> f64 {
+        if !self.alive(cid) {
+            return 0.0;
+        }
+        let tv = self.total_value(cid);
+        let regions = self.owned[cid].len() as f64;
+        0.5 + tv.sqrt() * 0.30 + regions.sqrt() * 0.22
+    }
+
+    /// Linear size penalty (`sqrt(area)`) used by both capture cost and
+    /// regional resistance.
+    fn region_size(&self, rid: usize) -> f64 {
+        let b = self.data.regions[rid].bbox;
+        let w = (b[2] - b[0]).max(0.0) as f64;
+        let h = (b[3] - b[1]).max(0.0) as f64;
+        ((w * h).sqrt() * 32.0).min(10.0)
+    }
+
+    /// Army that must be spent to occupy a region. Valuable and large regions
+    /// cost more, and amphibious landings are especially expensive.
+    pub fn capture_cost(&self, rid: usize, naval: bool) -> f64 {
+        let r = &self.data.regions[rid];
+        let cost = 5.0 + r.value as f64 * 3.2 + self.region_size(rid) * 1.1;
+        let cost = if naval { cost * 1.35 + 2.0 } else { cost };
+        (cost * 10.0).round() / 10.0
+    }
+
+    /// Intrinsic resistance of a region: even a country with no field army
+    /// left makes the attacker bleed while the region is being occupied.
+    pub fn region_defense(&self, rid: usize) -> f64 {
+        let r = &self.data.regions[rid];
+        2.5 + r.value as f64 * 2.2 + self.region_size(rid) * 0.8
     }
 
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
@@ -320,6 +363,7 @@ impl Game {
                 last_capture_day: self.day,
                 focus: None,
                 stalled_days: 0,
+                front_stall_days: 0,
             },
         );
         let (na, nb) = (
@@ -563,7 +607,11 @@ impl Game {
             (land_a, land_b, FrontKind::Land)
         };
 
-        let a_stronger = self.countries[war.a].army >= self.countries[war.b].army;
+        // Battlefield fortune decides who presses the offensive: a country
+        // does not automatically attack just because its paper army is bigger.
+        let sa = self.countries[war.a].army * self.rng.range(0.8, 1.2) as f64;
+        let sb = self.countries[war.b].army * self.rng.range(0.8, 1.2) as f64;
+        let a_stronger = sa >= sb;
         let (attacker, defender, mut cands) = if a_stronger {
             if !cands_a.is_empty() {
                 (war.a, war.b, cands_a)
@@ -604,6 +652,7 @@ impl Game {
     fn resolve_front(&mut self, front: &mut Front, war: &mut War) -> bool {
         let att = front.attacker;
         let def = front.defender;
+        let target = front.target;
         if att >= self.countries.len() || def >= self.countries.len() {
             return false;
         }
@@ -612,6 +661,7 @@ impl Game {
         }
         let att_army = self.countries[att].army;
         if att_army <= 0.5 {
+            front.progress = (front.progress - 0.02).max(0.0);
             return false;
         }
 
@@ -630,34 +680,97 @@ impl Game {
             .count() as f64
             + 1.0;
         let def_army = self.countries[def].army;
-        let r1 = self.rng.range(0.85, 1.15) as f64;
-        let r2 = self.rng.range(0.85, 1.15) as f64;
         let naval = front.kind == FrontKind::Naval;
-        let target_bonus =
-            self.data.regions[front.target].value as f64 * 1.2 * if naval { 1.5 } else { 1.0 };
-        let eff_att = att_army / wars_att.sqrt() * r1 * if naval { 0.78 } else { 1.0 };
-        let eff_def = (def_army / wars_def.sqrt() * 1.08 + target_bonus) * r2 + 1.5;
+
+        // Regional resistance: valuable/large regions, capitals and the last
+        // few regions of a cornered country defend much harder.
+        let region_def = self.region_defense(target);
+        let remaining = self.owned[def].len();
+        let last_stand = if remaining <= 6 {
+            (7 - remaining) as f64 * 0.06
+        } else {
+            0.0
+        };
+        let capital_bonus = if self.countries[def].capital == Some(target) {
+            0.30
+        } else {
+            0.0
+        };
+        let defense_mult = 1.10 + last_stand + capital_bonus + region_def * 0.020;
+
+        // Overextension and distance from the capital reduce attacker supply.
+        let overextension =
+            (1.0 - (self.owned[att].len().saturating_sub(10) as f64) * 0.012).clamp(0.68, 1.0);
+        let supply = match self.countries[att].capital_pos {
+            Some(cp) => {
+                let lp = self.data.regions[target].label;
+                let dx = (lp[0] - cp[0]) as f64;
+                let dy = (lp[1] - cp[1]) as f64;
+                let dist = (dx * dx + dy * dy).sqrt();
+                (1.0 - dist * 0.18).clamp(0.75, 1.0)
+            }
+            None => 1.0,
+        };
+
+        // Wide daily rolls keep outcomes uncertain: a weaker side can hold,
+        // and even a strong offensive can stumble.
+        let att_roll = self.rng.range(0.62, 1.38) as f64;
+        let def_roll = self.rng.range(0.62, 1.48) as f64;
+        let eff_att = (att_army / wars_att.sqrt())
+            * overextension
+            * supply
+            * att_roll
+            * if naval { 0.72 } else { 1.0 };
+        let eff_def = (def_army / wars_def.sqrt()) * defense_mult * def_roll + region_def + 1.5;
         let ratio = eff_att / (eff_att + eff_def);
 
-        // Smooth but lively: even a tired offensive grinds forward, while a
-        // clear advantage pushes the front across a region in several days.
-        let inc = (((ratio - 0.24).max(0.0)) * 0.55 + 0.012) * if naval { 0.7 } else { 1.0 };
-        front.progress += inc as f32;
+        let mut delta = (ratio - 0.30) * 0.60 + 0.015;
+        if naval {
+            delta *= 0.68;
+        }
+        let shock = self.rng.f32();
+        if shock < 0.09 {
+            // Breakthrough day.
+            delta *= 2.0;
+        } else if shock < 0.22 {
+            // Defender counterattack: the front can even be pushed back.
+            delta *= 0.1;
+            let push = self.rng.range(0.02, 0.09) * if naval { 0.6 } else { 1.0 };
+            front.progress -= push;
+        }
+        if delta < 0.0 {
+            delta *= 0.6;
+        }
+        front.progress = (front.progress + delta as f32).clamp(0.0, 1.0);
 
-        // Attrition: the weaker side bleeds more.
-        let base = eff_att.min(eff_def) * 0.020 * self.rng.range(0.7, 1.3) as f64;
-        self.countries[att].army =
-            (att_army - base * (1.25 - ratio) * if naval { 1.3 } else { 1.0 }).max(0.0);
-        self.countries[def].army = (def_army - base * (0.75 + ratio)).max(0.0);
+        // Attrition: both sides bleed, and the attacker keeps paying for the
+        // region's resistance even when its army is much larger.
+        let intensity = (region_def / 10.0).sqrt();
+        let base = eff_att.min(eff_def) * 0.018 * intensity * self.rng.range(0.7, 1.35) as f64;
+        let resistance = 0.006 + (region_def + last_stand * 20.0) * 0.0007;
+        let att_loss =
+            base * (1.35 - ratio * 0.5) + att_army * resistance * self.rng.range(0.6, 1.4) as f64;
+        let def_loss =
+            base * (0.65 + ratio * 0.5) + def_army * 0.004 * self.rng.range(0.6, 1.4) as f64 + 0.1;
+        self.countries[att].army = (att_army - att_loss * if naval { 1.25 } else { 1.0 }).max(0.0);
+        self.countries[def].army = (def_army - def_loss).max(0.0);
 
         if front.progress < 1.0 {
             return false;
         }
 
-        let target = front.target;
         if self.owner[target] != Some(def) {
             return false;
         }
+        let cost = self.capture_cost(target, naval);
+        if self.countries[att].army + 1e-9 < cost {
+            // Not enough troops to garrison the region yet: hold the front
+            // just short of completion while reinforcements arrive.
+            front.progress = 0.98;
+            return false;
+        }
+        self.countries[att].army = (self.countries[att].army - cost).max(0.0);
+
         let att_name = self.countries[att].name.clone();
         let def_name = self.countries[def].name.clone();
         let region_name = self.data.regions[target].name.clone();
@@ -665,13 +778,13 @@ impl Game {
         self.transfer_region_raw(target, Some(att));
         let text = if naval {
             format!(
-                "Морской десант {} захватывает область {} у {}",
-                att_name, region_name, def_name
+                "Морской десант {} захватывает область {} у {} (−{:.0} армии)",
+                att_name, region_name, def_name, cost
             )
         } else {
             format!(
-                "{} захватывает область {} у {}",
-                att_name, region_name, def_name
+                "{} захватывает область {} у {} (−{:.0} армии)",
+                att_name, region_name, def_name, cost
             )
         };
         self.log(EventKind::Capture, text);
@@ -702,9 +815,26 @@ impl Game {
             let valid = self.owner[front.from] == Some(front.attacker)
                 && self.owner[front.target] == Some(front.defender);
             if valid {
+                let before = front.progress;
+                let att_army = self.countries[front.attacker].army;
+                let def_army = self.countries[front.defender].army;
                 let captured = self.resolve_front(&mut front, &mut war);
-                if !captured {
-                    war.front = Some(front);
+                if captured {
+                    war.front_stall_days = 0;
+                } else {
+                    let stuck = front.progress <= before + 0.002 && att_army < def_army * 1.1;
+                    if stuck {
+                        war.front_stall_days = war.front_stall_days.saturating_add(1);
+                    } else {
+                        war.front_stall_days = 0;
+                    }
+                    if war.front_stall_days >= 6 {
+                        // The offensive ran out of steam: let the stronger
+                        // side (or another stretch of border) take over.
+                        war.front_stall_days = 0;
+                    } else {
+                        war.front = Some(front);
+                    }
                 }
             }
         }
@@ -880,14 +1010,16 @@ impl Game {
     pub fn tick_day(&mut self) {
         self.day += 1;
         let n = self.countries.len();
-        // Economy: armies grow from the value of owned regions.
+        // Economy: armies grow over time from the value of owned regions.
         for cid in 0..n {
             if !self.countries[cid].alive {
                 continue;
             }
-            let tv = self.total_value(cid);
-            let max = 30.0 + tv * 5.0;
-            self.countries[cid].army = (self.countries[cid].army + 1.0 + tv * 0.35).min(max);
+            let growth = self.army_growth(cid);
+            let max = self.max_army(cid);
+            if self.countries[cid].army < max {
+                self.countries[cid].army = (self.countries[cid].army + growth).min(max);
+            }
         }
 
         self.maybe_start_ai_war();
@@ -1133,22 +1265,159 @@ mod tests {
     }
 
     #[test]
-    fn active_war_can_conquer_a_whole_country() {
+    fn army_grows_over_time_and_caps_at_support() {
+        let mut g = Game::new(42);
+        let cid = country_id(&g, "DE");
+        let growth = g.army_growth(cid);
+        assert!(growth > 0.0, "army should grow every day");
+        g.countries[cid].army = 1.0;
+        g.tick_day();
+        assert!((g.countries[cid].army - (1.0 + growth)).abs() < 1e-6);
+        let max = g.max_army(cid);
+        g.countries[cid].army = max - 0.01;
+        g.tick_day();
+        assert!((g.countries[cid].army - max).abs() < 1e-6);
+        // Growth never reduces an army granted above the support cap.
+        g.countries[cid].army = max + 25.0;
+        g.tick_day();
+        assert!((g.countries[cid].army - (max + 25.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn capture_cost_depends_on_region_and_is_paid() {
+        let mut g = Game::new(42);
+        let min_cost = g
+            .data
+            .regions
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.value == 1)
+            .map(|(rid, _)| g.capture_cost(rid, false))
+            .fold(f64::INFINITY, f64::min);
+        let max_cost = g
+            .data
+            .regions
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.value == 6)
+            .map(|(rid, _)| g.capture_cost(rid, false))
+            .fold(0.0_f64, f64::max);
+        assert!(min_cost > 0.0);
+        assert!(
+            max_cost > min_cost,
+            "more valuable regions should cost more army"
+        );
+        let rid = g.owned[0][0];
+        assert!(g.capture_cost(rid, true) > g.capture_cost(rid, false));
+
+        // Now force a single capture and verify the region cost is subtracted.
+        let (a, b, from) = find_pair_sharing_border(&g);
+        let target = g.data.land_adj[from]
+            .iter()
+            .copied()
+            .find(|&nb| g.owner[nb] == Some(b))
+            .expect("border target");
+        let cost = g.capture_cost(target, false);
+        let cur_a = g.countries[a].army;
+        let cur_b = g.countries[b].army;
+        g.grant_army(a, 5000.0 - cur_a);
+        g.grant_army(b, -cur_b);
+        let mut front = Front {
+            attacker: a,
+            defender: b,
+            from,
+            target,
+            progress: 1.5,
+            kind: FrontKind::Land,
+        };
+        let key = (a.min(b), a.max(b));
+        let mut war = War {
+            a: key.0,
+            b: key.1,
+            front: None,
+            start_day: g.day,
+            last_capture_day: g.day,
+            focus: None,
+            stalled_days: 0,
+            front_stall_days: 0,
+        };
+        assert!(g.resolve_front(&mut front, &mut war));
+        assert_eq!(g.owner[target], Some(a));
+        assert!(
+            g.countries[a].army <= 5000.0 - cost + 1e-9,
+            "capturing a region must spend its cost in army"
+        );
+    }
+
+    #[test]
+    fn combat_outcomes_vary_with_fortune() {
+        let mut g1 = Game::new(42);
+        let mut g2 = Game::new(43);
+        let de = country_id(&g1, "DE");
+        let fr = country_id(&g1, "FR");
+        assert!(g1.declare_war(de, fr));
+        assert!(g2.declare_war(de, fr));
+        g1.tick_day();
+        g2.tick_day();
+        let p1 = g1.wars[&(de.min(fr), de.max(fr))]
+            .front
+            .as_ref()
+            .map(|f| f.progress)
+            .unwrap_or(0.0);
+        let p2 = g2.wars[&(de.min(fr), de.max(fr))]
+            .front
+            .as_ref()
+            .map(|f| f.progress)
+            .unwrap_or(0.0);
+        assert!(
+            (p1 - p2).abs() > 1e-6,
+            "same war under different fortune should not play out identically"
+        );
+    }
+
+    #[test]
+    fn peer_war_faces_resistance_and_does_not_steamroll() {
         let mut g = Game::new(999);
         let de = country_id(&g, "DE");
         let fr = country_id(&g, "FR");
+        let v0 = g.map_version;
         assert!(g.declare_war(de, fr));
-        let mut ended = false;
-        for _ in 0..400 {
+        for _ in 0..120 {
             g.tick_day();
-            if !g.alive(de) || !g.alive(fr) {
+        }
+        assert!(
+            g.map_version > v0,
+            "war should still capture border regions"
+        );
+        assert!(
+            g.alive(de) && g.alive(fr),
+            "equal neighbours should resist instead of being steamrolled in months"
+        );
+        let mut ctrl = Game::new(999);
+        for _ in 0..120 {
+            ctrl.tick_day();
+        }
+        assert!(
+            g.countries[de].army < ctrl.countries[de].army
+                || g.countries[fr].army < ctrl.countries[fr].army,
+            "war should visibly drain armies compared to peace"
+        );
+    }
+
+    #[test]
+    fn large_country_can_still_conquer_a_small_neighbor() {
+        let mut g = Game::new(999);
+        let ru = country_id(&g, "RU");
+        let by = country_id(&g, "BY");
+        assert!(g.declare_war(ru, by));
+        let mut ended = false;
+        for _ in 0..150 {
+            g.tick_day();
+            if !g.alive(by) {
                 ended = true;
                 break;
             }
         }
-        assert!(
-            ended,
-            "a war between neighbours should keep pushing instead of stalling"
-        );
+        assert!(ended, "a lopsided war should still reach a conclusion");
     }
 }

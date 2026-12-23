@@ -46,6 +46,32 @@ pub struct MapData {
     /// Neighbours reachable over open sea. Filled at load time.
     #[serde(skip)]
     pub sea_adj: Vec<Vec<usize>>,
+    /// Uniform spatial grid over region bounding boxes, built at load time so
+    /// per-frame hover tests and label anchoring do not scan all regions.
+    #[serde(skip)]
+    pub grid: Vec<Vec<usize>>,
+}
+
+pub const GRID_COLS: usize = 64;
+pub const GRID_ROWS: usize = 64;
+
+fn build_grid(data: &MapData) -> Vec<Vec<usize>> {
+    let mut grid = vec![Vec::new(); GRID_COLS * GRID_ROWS];
+    let cw = (data.aspect / GRID_COLS as f32).max(f32::EPSILON);
+    let ch = 1.0 / GRID_ROWS as f32;
+    for (rid, r) in data.regions.iter().enumerate() {
+        let b = r.bbox;
+        let x0 = ((b[0] / cw).floor().max(0.0) as usize).min(GRID_COLS - 1);
+        let x1 = ((b[2] / cw).floor().max(0.0) as usize).min(GRID_COLS - 1);
+        let y0 = ((b[1] / ch).floor().max(0.0) as usize).min(GRID_ROWS - 1);
+        let y1 = ((b[3] / ch).floor().max(0.0) as usize).min(GRID_ROWS - 1);
+        for gy in y0..=y1 {
+            for gx in x0..=x1 {
+                grid[gy * GRID_COLS + gx].push(rid);
+            }
+        }
+    }
+    grid
 }
 
 pub fn load_map() -> MapData {
@@ -54,6 +80,7 @@ pub fn load_map() -> MapData {
     let (land_adj, sea_adj) = compute_links(&data);
     data.land_adj = land_adj;
     data.sea_adj = sea_adj;
+    data.grid = build_grid(&data);
     data
 }
 
@@ -231,25 +258,37 @@ fn point_in_poly(poly: &[[f32; 2]], x: f32, y: f32) -> bool {
 /// Find the region under a world-space point. If several overlap (enclaves),
 /// the smallest one wins.
 pub fn region_at(data: &MapData, x: f32, y: f32) -> Option<usize> {
-    let mut best: Option<(usize, f32)> = None;
-    for (i, r) in data.regions.iter().enumerate() {
+    if x < 0.0 || y < 0.0 || x > data.aspect || y > 1.0 {
+        return None;
+    }
+    let test = |i: usize, best: &mut Option<(usize, f32)>| {
+        let r = &data.regions[i];
         let b = r.bbox;
         if x < b[0] || x > b[2] || y < b[1] || y > b[3] {
-            continue;
+            return;
         }
-        let mut hit = false;
-        for poly in &r.polys {
-            if point_in_poly(poly, x, y) {
-                hit = true;
-                break;
-            }
-        }
-        if hit {
+        if r.polys.iter().any(|poly| point_in_poly(poly, x, y)) {
             let area = (b[2] - b[0]) * (b[3] - b[1]);
             if best.map_or(true, |(_, a)| area < a) {
-                best = Some((i, area));
+                *best = Some((i, area));
             }
         }
+    };
+    let mut best: Option<(usize, f32)> = None;
+    if data.grid.is_empty() {
+        for i in 0..data.regions.len() {
+            test(i, &mut best);
+        }
+        return best.map(|(i, _)| i);
+    }
+    let gx = ((x / data.aspect) * GRID_COLS as f32)
+        .floor()
+        .clamp(0.0, (GRID_COLS - 1) as f32) as usize;
+    let gy = (y * GRID_ROWS as f32)
+        .floor()
+        .clamp(0.0, (GRID_ROWS - 1) as f32) as usize;
+    for &i in &data.grid[gy * GRID_COLS + gx] {
+        test(i, &mut best);
     }
     best.map(|(i, _)| i)
 }

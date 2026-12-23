@@ -1,14 +1,17 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Key, Layout,
-    PointerButton, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, TextureHandle,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Galley, Key,
+    Layout, PointerButton, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, TextureHandle,
     TextureOptions, Vec2, pos2, vec2,
 };
 
 use crate::data::{MapData, RegionDef, parse_hex, region_at};
 use crate::game::{EventKind, Game};
-use crate::render::{MapRenderer, ViewParams};
+use crate::render::MapRenderer;
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
 const PANEL_BG2: Color32 = Color32::from_rgb(18, 29, 46);
@@ -82,6 +85,14 @@ impl Xf {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct GalleyKey {
+    kind: u8,
+    text: String,
+    size_q: u32,
+    wrap_q: u32,
+}
+
 struct PointerDrag {
     button: PointerButton,
     start: Pos2,
@@ -95,13 +106,9 @@ pub struct App {
     renderer: MapRenderer,
     tex: Option<TextureHandle>,
     coast_tex: Option<TextureHandle>,
-    view_tex: Option<TextureHandle>,
-    view_coast_tex: Option<TextureHandle>,
-    using_view: bool,
-    view_params: Option<ViewParams>,
-    view_target_params: Option<ViewParams>,
-    view_target_since: f64,
-    view_stale: bool,
+    front_tex: Option<TextureHandle>,
+    /// Cached text layouts for map labels so frames do not re-layout fonts.
+    galley_cache: RefCell<HashMap<GalleyKey, Arc<Galley>>>,
     /// Clean map mode (toggled with H): hide all UI, labels and markers.
     map_only: bool,
     rendered_version: u64,
@@ -234,6 +241,11 @@ impl App {
             renderer.coast_image(),
             TextureOptions::LINEAR,
         );
+        let front_tex = ctx.load_texture(
+            "europe_front",
+            renderer.front_overlay_image(),
+            TextureOptions::LINEAR,
+        );
 
         App {
             rendered_version: game.visual_version,
@@ -242,13 +254,8 @@ impl App {
             renderer,
             tex: Some(tex),
             coast_tex: Some(coast_tex),
-            view_tex: None,
-            view_coast_tex: None,
-            using_view: false,
-            view_params: None,
-            view_target_params: None,
-            view_target_since: 0.0,
-            view_stale: false,
+            front_tex: Some(front_tex),
+            galley_cache: RefCell::new(HashMap::new()),
             map_only: false,
             start: Instant::now(),
             view_zoom: 1.0,
@@ -281,6 +288,46 @@ impl App {
             .size(size)
             .color(color)
             .family(self.bold_fam.clone())
+    }
+
+    /// Lay out map text once and reuse the galley across frames. The text is
+    /// laid out with a placeholder color so the same galley can be drawn as a
+    /// bright label or as its dark shadow.
+    fn cached_galley(
+        &self,
+        painter: &egui::Painter,
+        kind: u8,
+        text: &str,
+        font_size: f32,
+        wrap: Option<f32>,
+    ) -> Arc<Galley> {
+        let size_q = (font_size * 4.0).round().max(1.0) as u32;
+        let wrap_q = wrap.map(|w| w.round().max(1.0) as u32).unwrap_or(0);
+        let key = GalleyKey {
+            kind,
+            text: text.to_string(),
+            size_q,
+            wrap_q,
+        };
+        if let Some(g) = self.galley_cache.borrow().get(&key) {
+            return g.clone();
+        }
+        let size = size_q as f32 / 4.0;
+        let font = if kind == 2 {
+            FontId::proportional(size)
+        } else {
+            self.bold(size)
+        };
+        let galley = match wrap {
+            Some(_) => painter.layout(text.to_string(), font, Color32::PLACEHOLDER, wrap_q as f32),
+            None => painter.layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER),
+        };
+        let mut cache = self.galley_cache.borrow_mut();
+        if cache.len() > 2048 {
+            cache.clear();
+        }
+        cache.insert(key, galley.clone());
+        galley
     }
 
     // ---------------------------------------------------------------------
@@ -415,18 +462,7 @@ impl App {
         h
     }
 
-    fn current_view_params(&self, rect: Rect, ppp: f32) -> ViewParams {
-        let xf = self.compute_xf(rect);
-        self.renderer.make_view_params(
-            [rect.min.x, rect.min.y],
-            [rect.width(), rect.height()],
-            ppp,
-            [xf.origin.x, xf.origin.y],
-            xf.scale,
-        )
-    }
-
-    fn upload_base_full(&mut self, ctx: &egui::Context) {
+    fn upload_full_textures(&mut self, ctx: &egui::Context) {
         let img = self.renderer.image();
         if let Some(tex) = &mut self.tex {
             tex.set(img, TextureOptions::LINEAR);
@@ -439,21 +475,11 @@ impl App {
         } else {
             self.coast_tex = Some(ctx.load_texture("europe_coast", coast, TextureOptions::LINEAR));
         }
-    }
-
-    fn upload_view_full(&mut self, ctx: &egui::Context) {
-        let img = self.renderer.view_image();
-        if let Some(tex) = &mut self.view_tex {
-            tex.set(img, TextureOptions::LINEAR);
+        let fronts = self.renderer.front_overlay_image();
+        if let Some(tex) = &mut self.front_tex {
+            tex.set(fronts, TextureOptions::LINEAR);
         } else {
-            self.view_tex = Some(ctx.load_texture("europe_map_view", img, TextureOptions::LINEAR));
-        }
-        let coast = self.renderer.view_coast_image();
-        if let Some(tex) = &mut self.view_coast_tex {
-            tex.set(coast, TextureOptions::LINEAR);
-        } else {
-            self.view_coast_tex =
-                Some(ctx.load_texture("europe_coast_view", coast, TextureOptions::LINEAR));
+            self.front_tex = Some(ctx.load_texture("europe_front", fronts, TextureOptions::LINEAR));
         }
     }
 
@@ -461,130 +487,46 @@ impl App {
         let fronts = self.game.front_views();
         let front_key = Self::front_key(&fronts);
 
-        let ppp = ctx.pixels_per_point();
-        let rect = self.last_map_rect;
-        let aspect = self.game.data.aspect;
-        let fit = self.fit_scale(rect);
-        let displayed_w = aspect * fit * self.view_zoom * ppp;
-        // Once the base texture would be stretched, switch to rendering only
-        // the visible part of the map at exact screen resolution.
-        let use_view = displayed_w > 1450.0;
-
         // Full repaint on startup and after reset.
         if self.rendered_version == 0 {
             self.game.dirty_regions.clear();
             self.renderer
                 .rebuild_full(&self.game.data, &self.game.owner, &self.game.countries);
-            self.upload_base_full(ctx);
-            self.using_view = false;
-            self.view_params = None;
-            self.view_target_params = None;
-            self.view_stale = false;
-            if use_view {
-                let params = self.current_view_params(rect, ppp);
-                self.renderer.rebuild_view(
-                    &self.game.data,
-                    &self.game.owner,
-                    &self.game.countries,
-                    &fronts,
-                    params,
-                );
-                self.upload_view_full(ctx);
-                self.using_view = true;
-                self.view_params = Some(params);
-                self.view_target_params = Some(params);
-            }
+            self.upload_full_textures(ctx);
             self.rendered_version = self.game.visual_version;
             self.rendered_front_key = front_key;
             return;
         }
 
-        let mut view_ready = false;
-        let mut view_rebuilt = false;
-        if use_view {
-            let params = self.current_view_params(rect, ppp);
-            let built_ok = self.using_view
-                && self
-                    .view_params
-                    .map_or(false, |p| p.approx_eq(&params));
-            if built_ok {
-                self.view_stale = false;
-                self.view_target_params = Some(params);
-                view_ready = true;
-            } else {
-                // Wait briefly until the pan/zoom settles, so dragging stays
-                // smooth; old sharp view and base texture cover the interim.
-                let now = self.start.elapsed().as_secs_f64();
-                let changed = self
-                    .view_target_params
-                    .map_or(true, |p| !p.approx_eq(&params));
-                if changed {
-                    self.view_target_params = Some(params);
-                    self.view_target_since = now;
-                }
-                if now - self.view_target_since >= 0.075 {
-                    self.renderer.rebuild_view(
-                        &self.game.data,
-                        &self.game.owner,
-                        &self.game.countries,
-                        &fronts,
-                        params,
-                    );
-                    self.upload_view_full(ctx);
-                    self.using_view = true;
-                    self.view_params = Some(params);
-                    self.view_target_params = Some(params);
-                    self.view_stale = false;
-                    view_ready = true;
-                    view_rebuilt = true;
-                } else {
-                    self.view_stale = true;
-                }
-            }
-        } else {
-            self.view_target_params = None;
-            self.view_stale = false;
-            self.using_view = false;
-            self.view_params = None;
-        }
-
-        // Keep the base texture current too: it is the fallback while a new
-        // zoomed view is being prepared and when zoomed back out.
         let dirty = std::mem::take(&mut self.game.dirty_regions);
-        let changed = !dirty.is_empty() || front_key != self.rendered_front_key;
-        if !changed {
-            return;
-        }
-        let base_rect = self.renderer.update(
-            &self.game.data,
-            &self.game.owner,
-            &self.game.countries,
-            &dirty,
-            &fronts,
-        );
-        if let Some((min, max)) = base_rect {
-            let sub = self.renderer.sub_image(min, max);
-            if let Some(tex) = &mut self.tex {
-                tex.set_partial([min[0], min[1]], sub, TextureOptions::LINEAR);
-            }
-        }
-        if view_ready && !view_rebuilt {
-            let rect_opt = self.renderer.update_view(
+        if !dirty.is_empty() {
+            let rects = self.renderer.update(
                 &self.game.data,
                 &self.game.owner,
                 &self.game.countries,
                 &dirty,
-                &fronts,
             );
-            if let Some((min, max)) = rect_opt {
-                let sub = self.renderer.view_sub_image(min, max);
-                if let Some(tex) = &mut self.view_tex {
+            if let Some(tex) = &mut self.tex {
+                for (min, max) in rects {
+                    let sub = self.renderer.sub_image(min, max);
                     tex.set_partial([min[0], min[1]], sub, TextureOptions::LINEAR);
                 }
             }
         }
+
+        // Front overlays live on their own transparent texture, so advancing
+        // fronts never repaint region fills or borders.
+        if front_key != self.rendered_front_key {
+            let rects = self.renderer.update_fronts(&self.game.data, &fronts);
+            if let Some(tex) = &mut self.front_tex {
+                for (min, max) in rects {
+                    let sub = self.renderer.front_sub_image(min, max);
+                    tex.set_partial([min[0], min[1]], sub, TextureOptions::LINEAR);
+                }
+            }
+            self.rendered_front_key = front_key;
+        }
         self.rendered_version = self.game.visual_version;
-        self.rendered_front_key = front_key;
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -1138,6 +1080,13 @@ impl App {
                     .color(TEXT),
                 );
                 ui.end_row();
+                ui.label(RichText::new("Прирост").size(12.5).color(TEXT_DIM));
+                ui.label(
+                    RichText::new(format!("+{:.1} армии в день", self.game.army_growth(cid)))
+                        .size(12.5)
+                        .color(GREEN),
+                );
+                ui.end_row();
                 ui.label(RichText::new("Столица").size(12.5).color(TEXT_DIM));
                 let cap_name = if !c.capital_name.is_empty() {
                     c.capital_name.clone()
@@ -1654,39 +1603,18 @@ impl App {
         self.clamp_pan(rect);
         let mut xf = self.compute_xf(rect);
 
-        // Draw baked map texture and the transparent coastline overlay.
+        // Draw baked map, front overlays and the coastline overlay. All three
+        // share the same world-aligned rectangle and are sampled on the GPU.
+        let dest = xf.map_rect(self.game.data.aspect);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        if self.using_view && !self.view_stale {
-            if let Some(tex) = &self.view_tex {
-                painter.image(tex.id(), rect, uv, Color32::WHITE);
-            }
-            if let Some(tex) = &self.view_coast_tex {
-                painter.image(tex.id(), rect, uv, Color32::WHITE);
-            }
-        } else {
-            let dest = xf.map_rect(self.game.data.aspect);
-            if let Some(tex) = &self.tex {
-                painter.image(tex.id(), dest, uv, Color32::WHITE);
-            }
-            if let Some(tex) = &self.coast_tex {
-                painter.image(tex.id(), dest, uv, Color32::WHITE);
-            }
-            // While a pan/zoom is settling, keep the previous sharp view on
-            // top of the base texture at its correct world position.
-            if self.using_view {
-                if let Some(p) = self.view_params {
-                    let w = p.world;
-                    let min = xf.world_to_screen([w[0], w[1]]);
-                    let max = xf.world_to_screen([w[2], w[3]]);
-                    let old_dest = Rect::from_min_max(min, max);
-                    if let Some(tex) = &self.view_tex {
-                        painter.image(tex.id(), old_dest, uv, Color32::WHITE);
-                    }
-                    if let Some(tex) = &self.view_coast_tex {
-                        painter.image(tex.id(), old_dest, uv, Color32::WHITE);
-                    }
-                }
-            }
+        if let Some(tex) = &self.tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.front_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.coast_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
 
         // ---- Input --------------------------------------------------------
@@ -2011,10 +1939,7 @@ impl App {
             let selected = self.selected_country == Some(cid);
             let r = if selected { cap_r + 1.2 } else { cap_r };
             let half = r + 2.4;
-            capital_boxes.push(Rect::from_center_size(
-                sp,
-                vec2(half * 2.0, half * 2.0),
-            ));
+            capital_boxes.push(Rect::from_center_size(sp, vec2(half * 2.0, half * 2.0)));
         }
 
         let mut occupied: Vec<Rect> = Vec::new();
@@ -2034,12 +1959,7 @@ impl App {
             } else {
                 label_size
             };
-            let font = self.bold(font_size);
-            let galley = painter.layout_no_wrap(
-                c.name.clone(),
-                font,
-                Color32::from_rgba_unmultiplied(248, 250, 253, 235),
-            );
+            let galley = self.cached_galley(&painter, 0, &c.name, font_size, None);
             let tw = galley.size().x;
             let th = galley.size().y;
 
@@ -2123,16 +2043,15 @@ impl App {
             }
             let fallback = Rect::from_min_size(sp - size * 0.5, size);
             let gpos = chosen.unwrap_or(fallback).min;
-            let shadow = painter.layout_no_wrap(
-                c.name.clone(),
-                self.bold(font_size),
+            painter.galley(
+                gpos + vec2(1.2, 1.2),
+                galley.clone(),
                 Color32::from_rgba_unmultiplied(4, 8, 14, 200),
             );
-            painter.galley(gpos + vec2(1.2, 1.2), shadow, Color32::WHITE);
             let txt_col = if selected {
                 Color32::from_rgb(255, 236, 170)
             } else {
-                Color32::WHITE
+                Color32::from_rgba_unmultiplied(248, 250, 253, 235)
             };
             painter.galley(gpos, galley, txt_col);
             occupied.push(Rect::from_min_size(gpos, size).expand(2.5));
@@ -2199,7 +2118,7 @@ impl App {
             } else {
                 Color32::from_rgb(255, 242, 212)
             };
-            let galley = painter.layout_no_wrap(name, self.bold(cap_font_size), text_col);
+            let galley = self.cached_galley(&painter, 1, &name, cap_font_size, None);
             let pad = vec2(5.0, 2.0);
             let size = galley.size() + pad * 2.0;
             let r = if selected { cap_r + 1.9 } else { cap_r + 1.7 };
@@ -2222,8 +2141,14 @@ impl App {
             }
             if chosen.is_none() && selected {
                 let mut tl = candidates[0];
-                tl.x = tl.x.clamp(rect.left() + 4.0, (rect.right() - 4.0 - size.x).max(rect.left() + 4.0));
-                tl.y = tl.y.clamp(rect.top() + 4.0, (rect.bottom() - 4.0 - size.y).max(rect.top() + 4.0));
+                tl.x = tl.x.clamp(
+                    rect.left() + 4.0,
+                    (rect.right() - 4.0 - size.x).max(rect.left() + 4.0),
+                );
+                tl.y = tl.y.clamp(
+                    rect.top() + 4.0,
+                    (rect.bottom() - 4.0 - size.y).max(rect.top() + 4.0),
+                );
                 chosen = Some(Rect::from_min_size(tl, size));
             }
             let Some(lr) = chosen else { continue };
@@ -2249,7 +2174,7 @@ impl App {
         {
             let hint = self.hint_text();
             let wrap = (rect.width() - 44.0).max(80.0);
-            let galley = painter.layout(hint, FontId::proportional(13.0), TEXT, wrap);
+            let galley = self.cached_galley(&painter, 2, &hint, 13.0, Some(wrap));
             let w = (galley.size().x + 28.0).min(rect.width() - 12.0);
             let h = galley.size().y + 14.0;
             let radius = (h * 0.5).min(18.0);
@@ -2277,16 +2202,20 @@ impl App {
             if self.drag.as_ref().map_or(true, |d| !d.moved) {
                 let r = &self.game.data.regions[hr];
                 let owner = self.game.owner[hr];
+                let cost = self.game.capture_cost(hr, false).round() as i64;
+                let defense = self.game.region_defense(hr).round() as i64;
                 let line2 = match owner {
-                    Some(cid) => {
-                        format!("{}  ·  ценность {}", self.game.countries[cid].name, r.value)
-                    }
-                    None => format!("Ничья земля  ·  ценность {}", r.value),
+                    Some(cid) => format!(
+                        "{}  ·  ценность {}  ·  захват {}  ·  оборона {}",
+                        self.game.countries[cid].name, r.value, cost, defense
+                    ),
+                    None => format!(
+                        "Ничья земля  ·  ценность {}  ·  захват {}  ·  оборона {}",
+                        r.value, cost, defense
+                    ),
                 };
-                let f1 = self.bold(13.5);
-                let f2 = FontId::proportional(11.5);
-                let g1 = painter.layout_no_wrap(r.name.clone(), f1, TEXT);
-                let g2 = painter.layout_no_wrap(line2, f2, TEXT_DIM);
+                let g1 = self.cached_galley(&painter, 0, &r.name, 13.5, None);
+                let g2 = self.cached_galley(&painter, 2, &line2, 11.5, None);
                 let w = g1.size().x.max(g2.size().x) + 22.0;
                 let h = g1.size().y + g2.size().y + 16.0;
                 let mut tl = hp + vec2(16.0, 18.0);
@@ -2409,7 +2338,7 @@ impl eframe::App for App {
         // animations smooth while unpaused.
         let dirty = self.rendered_version != self.game.visual_version;
         let animating = !self.flashes.is_empty() || self.drag.is_some();
-        if dirty || animating || !self.paused || self.view_stale {
+        if dirty || animating || !self.paused {
             ctx.request_repaint();
         }
     }
