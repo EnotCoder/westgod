@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 
 use crate::data::{MapData, RegionDef, parse_hex, region_at};
-use crate::game::{EventKind, Game};
+use crate::game::{EventKind, Game, Scenario};
 use crate::render::MapRenderer;
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
@@ -232,7 +232,7 @@ impl App {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0x1234_5678_9ABC_DEF0);
-        let game = Game::new(seed);
+        let game = Game::new_scenario(seed, Scenario::Europe1939);
         let mut renderer = MapRenderer::new(&game.data);
         renderer.rebuild_full(&game.data, &game.owner, &game.countries);
         let tex = ctx.load_texture("europe_map", renderer.image(), TextureOptions::LINEAR);
@@ -269,7 +269,7 @@ impl App {
             hovered_region: None,
             drag: None,
             last_painted: None,
-            paused: false,
+            paused: true,
             speed_idx: 0,
             accum: 0.0,
             flashes: Vec::new(),
@@ -390,6 +390,30 @@ impl App {
         self.view_pan = Vec2::ZERO;
     }
 
+    fn switch_scenario(&mut self, scenario: Scenario) {
+        if self.game.scenario == scenario {
+            return;
+        }
+        self.game.switch_scenario(scenario);
+        self.paused = true;
+        self.accum = 0.0;
+        self.selected_region = None;
+        self.selected_country = None;
+        self.paint_target = None;
+        self.pending_country = None;
+        self.hovered_region = None;
+        self.drag = None;
+        self.last_painted = None;
+        self.tool = Tool::Cursor;
+        self.flashes.clear();
+        self.rename_for = None;
+        self.rename_buf.clear();
+        self.view_zoom = 1.0;
+        self.view_pan = Vec2::ZERO;
+        self.rendered_version = 0;
+        self.rendered_front_key = 0;
+    }
+
     fn set_tool(&mut self, tool: Tool) {
         self.tool = tool;
         self.pending_country = None;
@@ -492,6 +516,9 @@ impl App {
             self.game.dirty_regions.clear();
             self.renderer
                 .rebuild_full(&self.game.data, &self.game.owner, &self.game.countries);
+            // `rebuild_full` clears the front layer, so repaint the currently
+            // active fronts before uploading the fresh textures.
+            self.renderer.update_fronts(&self.game.data, &fronts);
             self.upload_full_textures(ctx);
             self.rendered_version = self.game.visual_version;
             self.rendered_front_key = front_key;
@@ -617,15 +644,18 @@ impl App {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
-                    RichText::new(format!("День {}", self.game.day))
+                    RichText::new(self.game.date_string())
                         .size(13.0)
-                        .color(TEXT_DIM),
-                );
+                        .color(if self.paused { ACCENT } else { TEXT_DIM }),
+                )
+                .on_hover_text(format!("День {}", self.game.day));
                 ui.add_space(4.0);
                 for (idx, label) in [(3usize, "8×"), (2, "4×"), (1, "2×"), (0, "1×")] {
                     let active = self.speed_idx == idx && !self.paused;
                     let col = if active {
                         Color32::from_rgb(16, 24, 34)
+                    } else if self.paused {
+                        Color32::from_rgb(104, 122, 144)
                     } else {
                         TEXT
                     };
@@ -644,25 +674,51 @@ impl App {
                     }
                 }
                 let pause_label = if self.paused {
-                    "Пуск"
+                    "▶ Пуск"
                 } else {
                     "Пауза"
                 };
                 let pause_btn = egui::Button::new(
                     RichText::new(pause_label)
-                        .size(13.0)
-                        .color(if self.paused { ACCENT } else { TEXT })
+                        .size(if self.paused { 14.0 } else { 13.0 })
+                        .color(if self.paused {
+                            Color32::from_rgb(22, 24, 28)
+                        } else {
+                            TEXT
+                        })
                         .family(self.bold_fam.clone()),
                 )
-                .fill(Color32::from_rgb(22, 36, 56))
+                .fill(if self.paused {
+                    ACCENT
+                } else {
+                    Color32::from_rgb(22, 36, 56)
+                })
                 .stroke(Stroke::new(
                     1.0_f32,
-                    if self.paused { ACCENT } else { BORDER },
+                    if self.paused {
+                        Color32::from_rgb(255, 232, 170)
+                    } else {
+                        BORDER
+                    },
                 ))
                 .corner_radius(6.0)
-                .min_size(vec2(64.0, 0.0));
-                if ui.add(pause_btn).on_hover_text("Пробел").clicked() {
+                .min_size(vec2(72.0, 0.0));
+                if ui
+                    .add(pause_btn)
+                    .on_hover_text("Пробел — пуск / пауза")
+                    .clicked()
+                {
                     self.paused = !self.paused;
+                }
+                if self.paused {
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(58, 44, 17))
+                        .stroke(Stroke::new(1.0_f32, ACCENT))
+                        .corner_radius(5.0)
+                        .inner_margin(egui::Margin::symmetric(8, 3))
+                        .show(ui, |ui| {
+                            ui.label(self.rich_bold("ПАУЗА", 12.0, ACCENT));
+                        });
                 }
                 ui.separator();
             });
@@ -687,6 +743,48 @@ impl App {
         ui.add_space(2.0);
         let compact = ui.available_width() < 210.0;
         ui.horizontal(|ui| {
+            ui.label(self.rich_bold("СЦЕНАРИЙ", 10.5, TEXT_DIM));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                for sc in Scenario::ALL {
+                    let active = self.game.scenario == sc;
+                    let btn = egui::Button::new(
+                        RichText::new(sc.label())
+                            .size(11.5)
+                            .color(if active {
+                                Color32::from_rgb(20, 24, 30)
+                            } else {
+                                TEXT
+                            })
+                            .family(self.bold_fam.clone()),
+                    )
+                    .fill(if active {
+                        ACCENT
+                    } else {
+                        Color32::from_rgb(22, 36, 56)
+                    })
+                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
+                    .corner_radius(5.0)
+                    .min_size(vec2(44.0, 0.0));
+                    if ui
+                        .add(btn)
+                        .on_hover_text(format!(
+                            "{} · {}",
+                            sc.title(),
+                            if sc == Scenario::Europe1939 {
+                                "1 сентября 1939, Европа уже в войне"
+                            } else {
+                                "современная Европа без войн"
+                            }
+                        ))
+                        .clicked()
+                    {
+                        self.switch_scenario(sc);
+                    }
+                }
+            });
+        });
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
             let ai_label = if compact {
                 "ИИ-войны"
             } else {
@@ -709,10 +807,15 @@ impl App {
                     .clicked()
                 {
                     self.game.reset();
+                    self.paused = true;
+                    self.accum = 0.0;
                     self.selected_region = None;
                     self.selected_country = None;
                     self.paint_target = None;
                     self.pending_country = None;
+                    self.hovered_region = None;
+                    self.drag = None;
+                    self.last_painted = None;
                     self.tool = Tool::Cursor;
                     self.flashes.clear();
                     self.rendered_version = 0;
@@ -2171,7 +2274,7 @@ impl App {
         }
 
         // Hint pill at the top of the map.
-        {
+        let hint_bottom = {
             let hint = self.hint_text();
             let wrap = (rect.width() - 44.0).max(80.0);
             let galley = self.cached_galley(&painter, 2, &hint, 13.0, Some(wrap));
@@ -2195,6 +2298,42 @@ impl App {
             );
             let gpos = pill.center() - galley.size() * 0.5;
             painter.galley(gpos, galley, TEXT);
+            pill.bottom()
+        };
+
+        // Prominent pause banner so a frozen simulation never looks like a
+        // hung game, especially since every scenario opens paused.
+        if self.paused {
+            let title = self.cached_galley(&painter, 1, "ПАУЗА", 21.0, None);
+            let sub = self.cached_galley(
+                &painter,
+                2,
+                "нажмите Пробел или «Пуск», чтобы продолжить",
+                12.0,
+                None,
+            );
+            let pad_x = 24.0;
+            let pad_y = 9.0;
+            let gap = 1.0;
+            let w = title.size().x.max(sub.size().x) + pad_x * 2.0;
+            let h = title.size().y + sub.size().y + gap + pad_y * 2.0;
+            let top = (hint_bottom + 10.0).min(rect.bottom() - h - 8.0);
+            let pill = Rect::from_min_size(
+                pos2((rect.center().x - w * 0.5).max(rect.left() + 6.0), top),
+                vec2(w, h),
+            );
+            painter.rect_filled(
+                pill.translate(vec2(0.0, 3.0)).expand(1.0),
+                12.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+            );
+            painter.rect_filled(pill, 12.0, Color32::from_rgba_unmultiplied(48, 36, 12, 242));
+            painter.rect_stroke(pill, 12.0, Stroke::new(2.0_f32, ACCENT), StrokeKind::Inside);
+            let tx = pill.center().x - title.size().x * 0.5;
+            let ty = pill.top() + pad_y;
+            painter.galley(pos2(tx, ty), title.clone(), ACCENT);
+            let sx = pill.center().x - sub.size().x * 0.5;
+            painter.galley(pos2(sx, ty + title.size().y + gap), sub.clone(), TEXT);
         }
 
         // Hover tooltip.

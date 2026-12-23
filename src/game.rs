@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::data::{MapData, NEW_COLORS, load_map, parse_hex, region_at};
+use serde::Deserialize;
+
+use crate::data::{CountryDef, MapData, NEW_COLORS, load_map, parse_hex, region_at};
 
 /// AI wars are intentionally rare: one may start roughly every 140 days, and
 /// never more than a handful are active at once.
@@ -8,6 +10,180 @@ const MAX_AI_WARS: usize = 4;
 const AI_WAR_CHANCE: f32 = 0.0077;
 const AI_WAR_COOLDOWN: u32 = 45;
 const AI_WAR_MIN_DAY: u32 = 25;
+
+/// Playable historical setup. Both scenarios share the same region geometry,
+/// but have different countries, borders, starting dates and opening wars.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scenario {
+    Modern2022,
+    Europe1939,
+}
+
+impl Scenario {
+    pub const ALL: [Scenario; 2] = [Scenario::Europe1939, Scenario::Modern2022];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Scenario::Modern2022 => "2022",
+            Scenario::Europe1939 => "1939",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Scenario::Modern2022 => "Современная Европа",
+            Scenario::Europe1939 => "Европа 1939",
+        }
+    }
+
+    pub fn start_date(self) -> (i32, u32, u32) {
+        match self {
+            Scenario::Modern2022 => (2022, 1, 1),
+            Scenario::Europe1939 => (1939, 9, 1),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct ScenarioCountryDef {
+    code: String,
+    name: String,
+    color: String,
+    #[serde(default)]
+    capital_from: Option<String>,
+    #[serde(default)]
+    capital_region: Option<String>,
+    #[serde(default)]
+    capital_name: String,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct ScenarioFile {
+    title: String,
+    start_year: i32,
+    start_month: u32,
+    start_day: u32,
+    countries: Vec<ScenarioCountryDef>,
+    base_map: BTreeMap<String, String>,
+    #[serde(default)]
+    overrides: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    extra_sea_links: Vec<[String; 2]>,
+    #[serde(default)]
+    wars: Vec<[String; 2]>,
+}
+
+struct ScenarioSetup {
+    scenario: Scenario,
+    data: MapData,
+    initial_wars: Vec<(usize, usize)>,
+}
+
+fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
+    match scenario {
+        Scenario::Modern2022 => ScenarioSetup {
+            scenario,
+            data: load_map(),
+            initial_wars: Vec::new(),
+        },
+        Scenario::Europe1939 => {
+            let base = load_map();
+            let file: ScenarioFile =
+                serde_json::from_str(include_str!("../assets/scenario_1939.json"))
+                    .expect("assets/scenario_1939.json is missing or malformed");
+
+            let mut index: BTreeMap<String, usize> = BTreeMap::new();
+            let mut new_countries = Vec::with_capacity(file.countries.len());
+            for (i, c) in file.countries.iter().enumerate() {
+                index.insert(c.code.clone(), i);
+                let capital_label = if let Some(from) = &c.capital_from {
+                    base.countries
+                        .iter()
+                        .find(|bc| &bc.code == from)
+                        .and_then(|bc| bc.capital_label)
+                } else if let Some(region_name) = &c.capital_region {
+                    base.regions
+                        .iter()
+                        .find(|r| &r.name == region_name)
+                        .map(|r| r.label)
+                } else {
+                    None
+                };
+                new_countries.push(CountryDef {
+                    code: c.code.clone(),
+                    name: c.name.clone(),
+                    name_en: String::new(),
+                    color: c.color.clone(),
+                    label: capital_label.unwrap_or([0.5, 0.5]),
+                    capital_name: c.capital_name.clone(),
+                    capital_label,
+                });
+            }
+
+            let mut data = base.clone();
+            data.countries = new_countries;
+            for rid in 0..data.regions.len() {
+                let base_code = &base.countries[base.regions[rid].country].code;
+                let region_name = &base.regions[rid].name;
+                let target_code = file
+                    .overrides
+                    .get(base_code)
+                    .and_then(|m| m.get(region_name))
+                    .or_else(|| file.base_map.get(base_code))
+                    .unwrap_or_else(|| panic!("no 1939 owner for {base_code} / {region_name}"));
+                let cid = *index
+                    .get(target_code)
+                    .unwrap_or_else(|| panic!("unknown 1939 country code {target_code}"));
+                data.regions[rid].country = cid;
+            }
+
+            for pair in &file.extra_sea_links {
+                let find = |name: &str| {
+                    base.regions
+                        .iter()
+                        .position(|r| r.name == name)
+                        .unwrap_or_else(|| panic!("unknown region for sea link: {name}"))
+                };
+                let a = find(&pair[0]);
+                let b = find(&pair[1]);
+                if !data.sea_adj[a].contains(&b) {
+                    data.sea_adj[a].push(b);
+                    data.sea_adj[b].push(a);
+                }
+            }
+
+            let initial_wars = file
+                .wars
+                .iter()
+                .filter_map(|pair| {
+                    let a = *index.get(&pair[0])?;
+                    let b = *index.get(&pair[1])?;
+                    (a != b).then_some((a, b))
+                })
+                .collect();
+
+            ScenarioSetup {
+                scenario,
+                data,
+                initial_wars,
+            }
+        }
+    }
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            if leap { 29 } else { 28 }
+        }
+        _ => 30,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventKind {
@@ -125,6 +301,7 @@ fn label_dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 pub struct Game {
+    pub scenario: Scenario,
     pub data: MapData,
     pub owner: Vec<Option<usize>>,
     pub owned: Vec<Vec<usize>>,
@@ -147,8 +324,18 @@ pub struct Game {
 }
 
 impl Game {
+    #[allow(dead_code)]
     pub fn new(seed: u64) -> Self {
-        let data = load_map();
+        Self::new_scenario(seed, Scenario::Modern2022)
+    }
+
+    pub fn new_scenario(seed: u64, scenario: Scenario) -> Self {
+        let setup = scenario_setup(scenario);
+        let ScenarioSetup {
+            scenario,
+            data,
+            initial_wars,
+        } = setup;
         let n = data.countries.len();
         let owner: Vec<Option<usize>> = data.regions.iter().map(|r| Some(r.country)).collect();
         let mut owned = vec![Vec::new(); n];
@@ -178,12 +365,14 @@ impl Game {
                     } else {
                         cd.capital_name.clone()
                     };
-                    (name, cd.capital_label)
+                    (name, cd.capital_label.or(Some(data.regions[rid].label)))
                 } else if let Some(rid) = capital {
-                    (
-                        data.regions[rid].name.clone(),
-                        Some(data.regions[rid].label),
-                    )
+                    let name = if cd.capital_name.is_empty() {
+                        data.regions[rid].name.clone()
+                    } else {
+                        cd.capital_name.clone()
+                    };
+                    (name, Some(data.regions[rid].label))
                 } else {
                     (String::new(), None)
                 };
@@ -199,6 +388,7 @@ impl Game {
             })
             .collect();
         let mut game = Game {
+            scenario,
             data,
             owner,
             owned,
@@ -221,19 +411,98 @@ impl Game {
             countries[cid].army = mx * 0.65;
         }
         game.countries = countries;
-        game.log(
-            EventKind::Info,
-            "Мир сотворён. Вы — бог Европы: объявляйте войны, даруйте земли и создавайте государства."
-                .to_string(),
-        );
+
+        let intro = match scenario {
+            Scenario::Modern2022 => {
+                "Мир сотворён. Вы — бог Европы: объявляйте войны, даруйте земли и создавайте государства."
+            }
+            Scenario::Europe1939 => {
+                "1 сентября 1939 года. Германия напала на Польшу — Европа вступает в войну."
+            }
+        };
+        game.log(EventKind::Info, intro.to_string());
+
+        for (a, b) in initial_wars {
+            if !game.declare_war(a, b) {
+                let (na, nb) = (
+                    game.countries[a].name.clone(),
+                    game.countries[b].name.clone(),
+                );
+                game.log(
+                    EventKind::Info,
+                    format!("{} и {} не имеют общей границы или морского пути", na, nb),
+                );
+            }
+        }
+        // Show initial fronts and ships right away, even though the game
+        // itself always opens paused.
+        let keys: Vec<(usize, usize)> = game.wars.keys().copied().collect();
+        for key in keys {
+            if let Some(mut war) = game.wars.remove(&key) {
+                if war.front.is_none() {
+                    war.front = game.pick_front(&war);
+                }
+                game.wars.insert(key, war);
+            }
+        }
+        game.update_ships();
         game
     }
 
     pub fn reset(&mut self) {
         let ai = self.ai_wars;
+        let scenario = self.scenario;
         let seed = self.rng.next_u64();
-        *self = Game::new(seed);
+        *self = Game::new_scenario(seed, scenario);
         self.ai_wars = ai;
+    }
+
+    /// Rebuild the world with another playable setup, keeping the AI-war
+    /// setting chosen by the player.
+    pub fn switch_scenario(&mut self, scenario: Scenario) {
+        if self.scenario == scenario {
+            return;
+        }
+        let ai = self.ai_wars;
+        let seed = self.rng.next_u64();
+        *self = Game::new_scenario(seed, scenario);
+        self.ai_wars = ai;
+    }
+
+    /// Formatted current date for the scenario (e.g. «1 сентября 1939»).
+    pub fn date_string(&self) -> String {
+        let (mut year, mut month, mut day) = self.scenario.start_date();
+        let mut rem = self.day;
+        while rem > 0 {
+            let to_next = days_in_month(year, month) - day + 1;
+            if rem >= to_next {
+                rem -= to_next;
+                month += 1;
+                if month > 12 {
+                    month = 1;
+                    year += 1;
+                }
+                day = 1;
+            } else {
+                day += rem;
+                rem = 0;
+            }
+        }
+        const MONTHS: [&str; 12] = [
+            "января",
+            "февраля",
+            "марта",
+            "апреля",
+            "мая",
+            "июня",
+            "июля",
+            "августа",
+            "сентября",
+            "октября",
+            "ноября",
+            "декабря",
+        ];
+        format!("{} {} {}", day, MONTHS[(month - 1) as usize], year)
     }
 
     pub fn log(&mut self, kind: EventKind, text: String) {
@@ -1402,6 +1671,90 @@ mod tests {
                 || g.countries[fr].army < ctrl.countries[fr].army,
             "war should visibly drain armies compared to peace"
         );
+    }
+
+    #[test]
+    fn scenario_1939_starts_with_borders_and_opening_wars() {
+        let g = Game::new_scenario(42, Scenario::Europe1939);
+        assert_eq!(g.data.countries.len(), 33);
+        assert!(
+            g.countries
+                .iter()
+                .enumerate()
+                .all(|(cid, c)| c.alive && !g.owned[cid].is_empty() && c.capital.is_some())
+        );
+        assert_eq!(g.date_string(), "1 сентября 1939");
+
+        let ger = country_id(&g, "GER");
+        let pol = country_id(&g, "POL");
+        let fra = country_id(&g, "FRA");
+        let gbr = country_id(&g, "GBR");
+        let svk = country_id(&g, "SVK");
+        assert!(g.is_at_war(ger, pol));
+        assert!(g.is_at_war(ger, fra));
+        assert!(g.is_at_war(ger, gbr));
+        assert!(g.is_at_war(svk, pol));
+        assert_eq!(g.wars.len(), 4);
+        assert!(
+            g.wars.values().all(|w| w.front.is_some()),
+            "opening fronts should already be visible while paused"
+        );
+        assert!(g.events.iter().any(|e| e.kind == EventKind::War));
+
+        let region = |name: &str| {
+            g.data
+                .regions
+                .iter()
+                .position(|r| r.name == name)
+                .unwrap_or_else(|| panic!("region {name} not found"))
+        };
+        let lit = country_id(&g, "LIT");
+        let ita = country_id(&g, "ITA");
+        let rom = country_id(&g, "ROM");
+        assert_eq!(g.owner[region("Вена")], Some(ger));
+        assert_eq!(g.owner[region("Калининградская область")], Some(ger));
+        assert_eq!(g.owner[region("Львовская область")], Some(pol));
+        assert_eq!(g.owner[region("Гродненская область")], Some(pol));
+        assert_eq!(g.owner[region("Истрийская жупания")], Some(ita));
+        assert_eq!(g.owner[region("Добричская область")], Some(rom));
+        assert_eq!(g.countries[ger].capital_name, "Берлин");
+        assert_eq!(g.countries[pol].capital_name, "Варшава");
+        assert_eq!(g.countries[lit].capital_name, "Каунас");
+    }
+
+    #[test]
+    fn scenario_1939_date_rolls_over_and_scenario_switch_keeps_ai_flag() {
+        let mut g = Game::new_scenario(42, Scenario::Europe1939);
+        g.day = 29;
+        assert_eq!(g.date_string(), "30 сентября 1939");
+        g.day = 30;
+        assert_eq!(g.date_string(), "1 октября 1939");
+        g.day = 122;
+        assert_eq!(g.date_string(), "1 января 1940");
+
+        g.ai_wars = true;
+        g.switch_scenario(Scenario::Modern2022);
+        assert_eq!(g.scenario, Scenario::Modern2022);
+        assert!(g.ai_wars, "AI setting should survive switching scenario");
+        assert_eq!(g.countries.len(), 46);
+        assert!(g.wars.is_empty());
+        assert_eq!(g.date_string(), "1 января 2022");
+    }
+
+    #[test]
+    fn scenario_1939_opening_wars_play_out() {
+        let mut g = Game::new_scenario(7, Scenario::Europe1939);
+        let v0 = g.map_version;
+        for _ in 0..60 {
+            g.tick_day();
+        }
+        assert!(
+            g.map_version > v0,
+            "opening wars should capture regions once time runs"
+        );
+        assert!(g.alive(country_id(&g, "GER")));
+        assert!(g.alive(country_id(&g, "FRA")));
+        assert!(g.alive(country_id(&g, "GBR")));
     }
 
     #[test]

@@ -1,0 +1,352 @@
+{
+  "title": "Европа 1939",
+  "start_year": 1939,
+  "start_month": 9,
+  "start_day": 1,
+  "countries": [
+    {
+      "code": "GER",
+      "name": "Германия",
+      "color": "#b56576",
+      "capital_from": "DE",
+      "capital_name": "Берлин"
+    },
+    {
+      "code": "POL",
+      "name": "Польша",
+      "color": "#d9a441",
+      "capital_from": "PL",
+      "capital_name": "Варшава"
+    },
+    {
+      "code": "SUN",
+      "name": "СССР",
+      "color": "#c44536",
+      "capital_from": "RU",
+      "capital_name": "Москва"
+    },
+    {
+      "code": "FRA",
+      "name": "Франция",
+      "color": "#457b9d",
+      "capital_from": "FR",
+      "capital_name": "Париж"
+    },
+    {
+      "code": "GBR",
+      "name": "Великобритания",
+      "color": "#6a4c93",
+      "capital_from": "GB",
+      "capital_name": "Лондон"
+    },
+    {
+      "code": "ITA",
+      "name": "Италия",
+      "color": "#4c9f70",
+      "capital_from": "IT",
+      "capital_name": "Рим"
+    },
+    {
+      "code": "ESP",
+      "name": "Испания",
+      "color": "#e9c46a",
+      "capital_from": "ES",
+      "capital_name": "Мадрид"
+    },
+    {
+      "code": "POR",
+      "name": "Португалия",
+      "color": "#2a9d8f",
+      "capital_from": "PT",
+      "capital_name": "Лиссабон"
+    },
+    {
+      "code": "SUI",
+      "name": "Швейцария",
+      "color": "#e76f51",
+      "capital_from": "CH",
+      "capital_name": "Берн"
+    },
+    {
+      "code": "BEL",
+      "name": "Бельгия",
+      "color": "#ffb703",
+      "capital_from": "BE",
+      "capital_name": "Брюссель"
+    },
+    {
+      "code": "NED",
+      "name": "Нидерланды",
+      "color": "#fb8500",
+      "capital_from": "NL",
+      "capital_name": "Амстердам"
+    },
+    {
+      "code": "LUX",
+      "name": "Люксембург",
+      "color": "#3a86ff",
+      "capital_from": "LU",
+      "capital_name": "Люксембург"
+    },
+    {
+      "code": "DEN",
+      "name": "Дания",
+      "color": "#d1495b",
+      "capital_from": "DK",
+      "capital_name": "Копенгаген"
+    },
+    {
+      "code": "NOR",
+      "name": "Норвегия",
+      "color": "#8d3b72",
+      "capital_from": "NO",
+      "capital_name": "Осло"
+    },
+    {
+      "code": "SWE",
+      "name": "Швеция",
+      "color": "#5fa8d3",
+      "capital_from": "SE",
+      "capital_name": "Стокгольм"
+    },
+    {
+      "code": "FIN",
+      "name": "Финляндия",
+      "color": "#f4a259",
+      "capital_from": "FI",
+      "capital_name": "Хельсинки"
+    },
+    {
+      "code": "EST",
+      "name": "Эстония",
+      "color": "#7fb069",
+      "capital_from": "EE",
+      "capital_name": "Таллин"
+    },
+    {
+      "code": "LAT",
+      "name": "Латвия",
+      "color": "#bc4b51",
+      "capital_from": "LV",
+      "capital_name": "Рига"
+    },
+    {
+      "code": "LIT",
+      "name": "Литва",
+      "color": "#9c4f96",
+      "capital_region": "Каунасский уезд",
+      "capital_name": "Каунас"
+    },
+    {
+      "code": "SVK",
+      "name": "Словакия",
+      "color": "#e07a5f",
+      "capital_from": "SK",
+      "capital_name": "Братислава"
+    },
+    {
+      "code": "HUN",
+      "name": "Венгрия",
+      "color": "#ffd23f",
+      "capital_from": "HU",
+      "capital_name": "Будапешт"
+    },
+    {
+      "code": "ROM",
+      "name": "Румыния",
+      "color": "#3d7ea6",
+      "capital_from": "RO",
+      "capital_name": "Бухарест"
+    },
+    {
+      "code": "YUG",
+      "name": "Югославия",
+      "color": "#5b8e7d",
+      "capital_from": "RS",
+      "capital_name": "Белград"
+    },
+    {
+      "code": "BUL",
+      "name": "Болгария",
+      "color": "#d4a373",
+      "capital_from": "BG",
+      "capital_name": "София"
+    },
+    {
+      "code": "GRE",
+      "name": "Греция",
+      "color": "#52b788",
+      "capital_from": "GR",
+      "capital_name": "Афины"
+    },
+    {
+      "code": "TUR",
+      "name": "Турция",
+      "color": "#7f5539",
+      "capital_from": "TR",
+      "capital_name": "Анкара"
+    },
+    {
+      "code": "BOH",
+      "name": "Богемия и Моравия",
+      "color": "#8d99ae",
+      "capital_from": "CZ",
+      "capital_name": "Прага"
+    },
+    {
+      "code": "IRE",
+      "name": "Ирландия",
+      "color": "#588157",
+      "capital_from": "IE",
+      "capital_name": "Дублин"
+    },
+    {
+      "code": "ISL",
+      "name": "Исландия",
+      "color": "#a68a64",
+      "capital_from": "IS",
+      "capital_name": "Рейкьявик"
+    },
+    {
+      "code": "AND",
+      "name": "Андорра",
+      "color": "#e4572e",
+      "capital_from": "AD",
+      "capital_name": "Андорра-ла-Велья"
+    },
+    {
+      "code": "MON",
+      "name": "Монако",
+      "color": "#c8553d",
+      "capital_from": "MC",
+      "capital_name": "Монако"
+    },
+    {
+      "code": "SMR",
+      "name": "Сан-Марино",
+      "color": "#bc4b51",
+      "capital_from": "SM",
+      "capital_name": "Сан-Марино"
+    },
+    {
+      "code": "LIE",
+      "name": "Лихтенштейн",
+      "color": "#f2c14e",
+      "capital_from": "LI",
+      "capital_name": "Вадуц"
+    }
+  ],
+  "base_map": {
+    "DE": "GER",
+    "AT": "GER",
+    "AL": "ITA",
+    "AD": "AND",
+    "BE": "BEL",
+    "BA": "YUG",
+    "BG": "BUL",
+    "BY": "SUN",
+    "CH": "SUI",
+    "CY": "GBR",
+    "CZ": "BOH",
+    "DK": "DEN",
+    "ES": "ESP",
+    "EE": "EST",
+    "FI": "FIN",
+    "FR": "FRA",
+    "GB": "GBR",
+    "GR": "GRE",
+    "HR": "YUG",
+    "HU": "HUN",
+    "IE": "IRE",
+    "IS": "ISL",
+    "IT": "ITA",
+    "XK": "YUG",
+    "LI": "LIE",
+    "LT": "LIT",
+    "LU": "LUX",
+    "LV": "LAT",
+    "MC": "MON",
+    "MD": "ROM",
+    "MK": "YUG",
+    "MT": "GBR",
+    "ME": "YUG",
+    "NL": "NED",
+    "NO": "NOR",
+    "PL": "POL",
+    "PT": "POR",
+    "RO": "ROM",
+    "RU": "SUN",
+    "SM": "SMR",
+    "RS": "YUG",
+    "SK": "SVK",
+    "SI": "YUG",
+    "SE": "SWE",
+    "TR": "TUR",
+    "UA": "SUN"
+  },
+  "overrides": {
+    "PL": {
+      "Нижнесилезское воеводство": "GER",
+      "Опольское воеводство": "GER",
+      "Западно-Поморское воеводство": "GER",
+      "Варминско-Мазурское воеводство": "GER",
+      "Любушское воеводство": "GER"
+    },
+    "CZ": {
+      "Карловарский край": "GER",
+      "Устецкий край": "GER",
+      "Либерецкий край": "GER"
+    },
+    "RU": {
+      "Калининградская область": "GER"
+    },
+    "LT": {
+      "Клайпедский уезд": "GER",
+      "Вильнюсский уезд": "POL"
+    },
+    "BY": {
+      "Брестская область": "POL",
+      "Гродненская область": "POL"
+    },
+    "UA": {
+      "Львовская область": "POL",
+      "Волынская область": "POL",
+      "Ровненская область": "POL",
+      "Тернопольская область": "POL",
+      "Ивано-Франковская область": "POL",
+      "Черновицкая область": "ROM",
+      "Закарпатская область": "HUN"
+    },
+    "HR": {
+      "Истрийская жупания": "ITA",
+      "Задарская жупания": "ITA"
+    },
+    "BG": {
+      "Добричская область": "ROM"
+    }
+  },
+  "extra_sea_links": [
+    [
+      "Гамбург",
+      "Йоркшир и Хамбер"
+    ]
+  ],
+  "wars": [
+    [
+      "GER",
+      "POL"
+    ],
+    [
+      "GER",
+      "FRA"
+    ],
+    [
+      "GER",
+      "GBR"
+    ],
+    [
+      "SVK",
+      "POL"
+    ]
+  ]
+}
