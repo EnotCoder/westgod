@@ -6,7 +6,8 @@
   "countries": [
     {
       "code": "GER",
-      "name": "Германия",
+      "name": "Третий рейх",
+      "ideology": "national_socialism",
       "color": "#b56576",
       "capital_from": "DE",
       "capital_name": "Берлин"
@@ -14,6 +15,7 @@
     {
       "code": "POL",
       "name": "Польша",
+      "ideology": "authoritarianism",
       "color": "#d9a441",
       "capital_from": "PL",
       "capital_name": "Варшава"
@@ -21,6 +23,7 @@
     {
       "code": "SUN",
       "name": "СССР",
+      "ideology": "communism",
       "color": "#c44536",
       "capital_from": "RU",
       "capital_name": "Москва"
@@ -28,6 +31,7 @@
     {
       "code": "FRA",
       "name": "Франция",
+      "ideology": "democracy",
       "color": "#457b9d",
       "capital_from": "FR",
       "capital_name": "Париж"
@@ -35,6 +39,7 @@
     {
       "code": "GBR",
       "name": "Великобритания",
+      "ideology": "monarchy",
       "color": "#6a4c93",
       "capital_from": "GB",
       "capital_name": "Лондон"
@@ -42,6 +47,7 @@
     {
       "code": "ITA",
       "name": "Италия",
+      "ideology": "fascism",
       "color": "#4c9f70",
       "capital_from": "IT",
       "capital_name": "Рим"
@@ -49,6 +55,7 @@
     {
       "code": "ESP",
       "name": "Испания",
+      "ideology": "authoritarianism",
       "color": "#e9c46a",
       "capital_from": "ES",
       "capital_name": "Мадрид"
@@ -56,6 +63,7 @@
     {
       "code": "POR",
       "name": "Португалия",
+      "ideology": "authoritarianism",
       "color": "#2a9d8f",
       "capital_from": "PT",
       "capital_name": "Лиссабон"
@@ -63,6 +71,7 @@
     {
       "code": "SUI",
       "name": "Швейцария",
+      "ideology": "democracy",
       "color": "#e76f51",
       "capital_from": "CH",
       "capital_name": "Берн"
@@ -70,6 +79,7 @@
     {
       "code": "BEL",
       "name": "Бельгия",
+      "ideology": "monarchy",
       "color": "#ffb703",
       "capital_from": "BE",
       "capital_name": "Брюссель"
@@ -77,6 +87,7 @@
     {
       "code": "NED",
       "name": "Нидерланды",
+      "ideology": "monarchy",
       "color": "#fb8500",
       "capital_from": "NL",
       "capital_name": "Амстердам"
@@ -84,6 +95,7 @@
     {
       "code": "LUX",
       "name": "Люксембург",
+      "ideology": "monarchy",
       "color": "#3a86ff",
       "capital_from": "LU",
       "capital_name": "Люксембург"
@@ -91,6 +103,7 @@
     {
       "code": "DEN",
       "name": "Дания",
+      "ideology": "monarchy",
       "color": "#d1495b",
       "capital_from": "DK",
       "capital_name": "Копенгаген"
@@ -98,6 +111,7 @@
     {
       "code": "NOR",
       "name": "Норвегия",
+      "ideology": "monarchy",
       "color": "#8d3b72",
       "capital_from": "NO",
       "capital_name": "Осло"
@@ -105,6 +119,7 @@
     {
       "code": "SWE",
       "name": "Швеция",
+      "ideology": "monarchy",
       "color": "#5fa8d3",
       "capital_from": "SE",
       "capital_name": "Стокгольм"
@@ -112,6 +127,7 @@
     {
       "code": "FIN",
       "name": "Финляндия",
+      "ideology": "democracy",
       "color": "#f4a259",
       "capital_from": "FI",
       "capital_name": "Хельсинки"
@@ -119,6 +135,7 @@
     {
       "code": "EST",
       "name": "Эстония",
+      "ideology": "authoritarianism",
       "color": "#7fb069",
       "capital_from": "EE",
       "capital_name": "Таллин"
@@ -126,6 +143,7 @@
     {
       "code": "LAT",
       "name": "Латвия",
+      "ideology": "authoritarianism",
       "color": "#bc4b51",
       "capital_from": "LV",
       "capital_name": "Рига"
@@ -133,6 +151,7 @@
     {
       "code": "LIT",
       "name": "Литва",
+      "ideology": "authoritarianism",
       "color": "#9c4f96",
       "capital_region": "Каунасский уезд",
       "capital_name": "Каунас"
@@ -140,6 +159,7 @@
     {
       "code": "SVK",
       "name": "Словакия",
+      "ideology": "authoritarianism",
       "color": "#e07a5f",
       "capital_from": "SK",
       "capital_name": "Братислава"
@@ -147,6 +167,7 @@
     {
       "code": "HUN",
       "name": "Венгрия",
+      "ideology": "authoritarianism",
       "color": "#ffd23f",
       "capital_from": "HU",
       "capital_name": "Будапешт"
@@ -154,6 +175,7 @@
     {
       "code": "ROM",
       "name": "Румыния",
+      "ideology": "monarchy",
       "color": "#3d7ea6",
       "capital_from": "RO",
       "capital_name": "Бухарест"
@@ -161,6 +183,7 @@
     {
       "code": "YUG",
       "name": "Югославия",
+      "ideology": "monarchy",
       "color": "#5b8e7d",
       "capital_from": "RS",
       "capital_name": "Белград"
@@ -168,6 +191,7 @@
     {
       "code": "BUL",
       "name": "Болгария",
+      "ideology": "monarchy",
       "color": "#d4a373",
       "capital_from": "BG",
       "capital_name": "София"
@@ -175,6 +199,7 @@
     {
       "code": "GRE",
       "name": "Греция",
+      "ideology": "monarchy",
       "color": "#52b788",
       "capital_from": "GR",
       "capital_name": "Афины"
@@ -182,6 +207,7 @@
     {
       "code": "TUR",
       "name": "Турция",
+      "ideology": "authoritarianism",
       "color": "#7f5539",
       "capital_from": "TR",
       "capital_name": "Анкара"
@@ -189,6 +215,7 @@
     {
       "code": "BOH",
       "name": "Богемия и Моравия",
+      "ideology": "authoritarianism",
       "color": "#8d99ae",
       "capital_from": "CZ",
       "capital_name": "Прага"
@@ -196,6 +223,7 @@
     {
       "code": "IRE",
       "name": "Ирландия",
+      "ideology": "democracy",
       "color": "#588157",
       "capital_from": "IE",
       "capital_name": "Дублин"
@@ -203,6 +231,7 @@
     {
       "code": "ISL",
       "name": "Исландия",
+      "ideology": "monarchy",
       "color": "#a68a64",
       "capital_from": "IS",
       "capital_name": "Рейкьявик"
@@ -210,6 +239,7 @@
     {
       "code": "AND",
       "name": "Андорра",
+      "ideology": "monarchy",
       "color": "#e4572e",
       "capital_from": "AD",
       "capital_name": "Андорра-ла-Велья"
@@ -217,6 +247,7 @@
     {
       "code": "MON",
       "name": "Монако",
+      "ideology": "monarchy",
       "color": "#c8553d",
       "capital_from": "MC",
       "capital_name": "Монако"
@@ -224,6 +255,7 @@
     {
       "code": "SMR",
       "name": "Сан-Марино",
+      "ideology": "democracy",
       "color": "#bc4b51",
       "capital_from": "SM",
       "capital_name": "Сан-Марино"
@@ -231,6 +263,7 @@
     {
       "code": "LIE",
       "name": "Лихтенштейн",
+      "ideology": "monarchy",
       "color": "#f2c14e",
       "capital_from": "LI",
       "capital_name": "Вадуц"

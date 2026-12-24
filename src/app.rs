@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 
 use crate::data::{MapData, RegionDef, parse_hex, region_at};
-use crate::game::{EventKind, Game, Scenario};
+use crate::game::{EventKind, Game, Ideology, Scenario};
 use crate::render::MapRenderer;
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
@@ -23,6 +23,11 @@ const ACCENT: Color32 = Color32::from_rgb(255, 201, 92);
 const ACCENT2: Color32 = Color32::from_rgb(92, 180, 255);
 const RED: Color32 = Color32::from_rgb(255, 98, 98);
 const GREEN: Color32 = Color32::from_rgb(118, 222, 154);
+
+fn ideology_color(ideology: Ideology) -> Color32 {
+    let [r, g, b] = ideology.color();
+    Color32::from_rgb(r, g, b)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
@@ -863,7 +868,7 @@ impl App {
                     };
                     let name = c.name.clone();
                     let sub = if alive {
-                        format!("{} обл. · армия {}", n, army)
+                        format!("{} · {} обл. · {}", c.ideology.short_label(), n, army)
                     } else {
                         "уничтожено".to_string()
                     };
@@ -985,9 +990,15 @@ impl App {
                     Color32::from_rgb(c.color[0], c.color[1], c.color[2]),
                 )
             };
-            ui.horizontal(|ui| {
+            let owner_ideology = self.game.countries[cid].ideology;
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("■").size(15.0).color(color));
                 ui.label(RichText::new(name).size(14.0).color(TEXT));
+                ui.label(
+                    RichText::new(format!("· {}", owner_ideology.short_label()))
+                        .size(12.0)
+                        .color(ideology_color(owner_ideology)),
+                );
             });
             let is_cap = self.game.countries[cid].capital == Some(rid);
             ui.horizontal(|ui| {
@@ -1190,6 +1201,13 @@ impl App {
                         .color(GREEN),
                 );
                 ui.end_row();
+                ui.label(RichText::new("Идеология").size(12.5).color(TEXT_DIM));
+                ui.label(
+                    RichText::new(c.ideology.label())
+                        .size(12.5)
+                        .color(ideology_color(c.ideology)),
+                );
+                ui.end_row();
                 ui.label(RichText::new("Столица").size(12.5).color(TEXT_DIM));
                 let cap_name = if !c.capital_name.is_empty() {
                     c.capital_name.clone()
@@ -1215,6 +1233,48 @@ impl App {
                     .desired_height(6.0)
                     .fill(Color32::from_rgb(78, 150, 230)),
             );
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        self.section_title(ui, "ИДЕОЛОГИЯ · ВОЛЯ БОГА");
+        let current_ideology = c.ideology;
+        let ideology_col = ideology_color(current_ideology);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("■").size(14.0).color(ideology_col));
+            ui.label(self.rich_bold(current_ideology.label(), 14.0, ideology_col));
+        });
+        ui.label(
+            RichText::new(current_ideology.description())
+                .size(11.5)
+                .color(TEXT_DIM),
+        );
+        ui.add_space(3.0);
+        let mut ideology_choice: Option<Ideology> = None;
+        egui::ComboBox::from_id_salt(("ideology_combo", cid))
+            .selected_text(
+                RichText::new(format!("Сменить: {}", current_ideology.short_label()))
+                    .size(12.5)
+                    .color(TEXT),
+            )
+            .width(ui.available_width())
+            .height(250.0)
+            .show_ui(ui, |ui| {
+                for ideology in Ideology::ALL {
+                    let label = RichText::new(format!("■ {}", ideology.label()))
+                        .size(12.0)
+                        .color(ideology_color(ideology));
+                    if ui
+                        .selectable_label(ideology == current_ideology, label)
+                        .on_hover_text(ideology.description())
+                        .clicked()
+                    {
+                        ideology_choice = Some(ideology);
+                    }
+                }
+            });
+        if let Some(ideology) = ideology_choice {
+            self.game.set_ideology(cid, ideology);
         }
 
         ui.add_space(8.0);
@@ -1443,6 +1503,7 @@ impl App {
             "«Война» / «Мир» — кликните по области первой страны, затем второй.",
             "Фронты идут по границам, а морские десанты высаживаются с кораблей.",
             "«Новая страна» — провозгласить независимость области.",
+            "Идеологию страны можно сменить в её панели справа; сами страны тоже меняют её со временем.",
             "Колесо — масштаб; перетаскивание, ПКМ или СКМ — сдвиг карты.",
             "Пробел — пауза, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
         ] {
@@ -1480,6 +1541,7 @@ impl App {
                 EventKind::Capture => ACCENT2,
                 EventKind::NewCountry => ACCENT,
                 EventKind::Death => Color32::from_rgb(180, 140, 140),
+                EventKind::Ideology => Color32::from_rgb(198, 154, 255),
                 EventKind::Info => TEXT_DIM,
             };
             ui.horizontal_wrapped(|ui| {

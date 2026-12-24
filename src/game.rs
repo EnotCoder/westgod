@@ -11,6 +11,13 @@ const AI_WAR_CHANCE: f32 = 0.0077;
 const AI_WAR_COOLDOWN: u32 = 45;
 const AI_WAR_MIN_DAY: u32 = 25;
 
+/// Governments are stable for a while after coming to power, then may change
+/// on their own. War and severe losses make a crisis more likely.
+const IDEOLOGY_CHANGE_CHANCE: f32 = 0.0011;
+const IDEOLOGY_MIN_STABLE_DAYS: u32 = 60;
+const IDEOLOGY_WAR_CHANCE_MULT: f32 = 2.5;
+const IDEOLOGY_LOW_ARMY_MULT: f32 = 1.4;
+
 /// Playable historical setup. Both scenarios share the same region geometry,
 /// but have different countries, borders, starting dates and opening wars.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,12 +51,191 @@ impl Scenario {
     }
 }
 
+/// Political regimes that shape a country's army growth and appetite for war.
+/// Countries can change them over time, and the player can impose any of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Ideology {
+    Democracy,
+    Monarchy,
+    Authoritarianism,
+    Fascism,
+    NationalSocialism,
+    Communism,
+}
+
+impl Ideology {
+    pub const ALL: [Ideology; 6] = [
+        Ideology::Democracy,
+        Ideology::Monarchy,
+        Ideology::Authoritarianism,
+        Ideology::Fascism,
+        Ideology::NationalSocialism,
+        Ideology::Communism,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Ideology::Democracy => "Демократия",
+            Ideology::Monarchy => "Монархия",
+            Ideology::Authoritarianism => "Авторитаризм",
+            Ideology::Fascism => "Фашизм",
+            Ideology::NationalSocialism => "Национал-социализм",
+            Ideology::Communism => "Коммунизм",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Ideology::Democracy => "Демокр.",
+            Ideology::Monarchy => "Монархия",
+            Ideology::Authoritarianism => "Авторит.",
+            Ideology::Fascism => "Фашизм",
+            Ideology::NationalSocialism => "Нац.-соц.",
+            Ideology::Communism => "Коммунизм",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Ideology::Democracy => {
+                "Демократия: миролюбива и реже начинает войны; обычный прирост армии."
+            }
+            Ideology::Monarchy => "Монархия: умеренная агрессия; прирост армии ×1.05.",
+            Ideology::Authoritarianism => {
+                "Авторитаризм: твёрдая власть и частые войны; прирост армии ×1.08."
+            }
+            Ideology::Fascism => "Фашизм: реваншизм и высокая агрессия; прирост армии ×1.12.",
+            Ideology::NationalSocialism => {
+                "Национал-социализм: военная машина и максимальная агрессия; прирост армии ×1.15."
+            }
+            Ideology::Communism => {
+                "Коммунизм: всеобщая мобилизация и высокая агрессия; прирост армии ×1.10."
+            }
+        }
+    }
+
+    pub fn color(self) -> [u8; 3] {
+        match self {
+            Ideology::Democracy => [92, 180, 255],
+            Ideology::Monarchy => [196, 154, 255],
+            Ideology::Authoritarianism => [186, 176, 156],
+            Ideology::Fascism => [222, 166, 96],
+            Ideology::NationalSocialism => [206, 118, 108],
+            Ideology::Communism => [232, 98, 88],
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "democracy" => Some(Ideology::Democracy),
+            "monarchy" => Some(Ideology::Monarchy),
+            "authoritarianism" => Some(Ideology::Authoritarianism),
+            "fascism" => Some(Ideology::Fascism),
+            "national_socialism" => Some(Ideology::NationalSocialism),
+            "communism" => Some(Ideology::Communism),
+            _ => None,
+        }
+    }
+
+    pub fn army_growth_mult(self) -> f64 {
+        match self {
+            Ideology::Democracy => 1.0,
+            Ideology::Monarchy => 1.05,
+            Ideology::Authoritarianism => 1.08,
+            Ideology::Fascism => 1.12,
+            Ideology::NationalSocialism => 1.15,
+            Ideology::Communism => 1.10,
+        }
+    }
+
+    /// Relative weight when choosing which pair of neighbours goes to war.
+    pub fn aggression(self) -> f64 {
+        match self {
+            Ideology::Democracy => 0.70,
+            Ideology::Monarchy => 0.90,
+            Ideology::Authoritarianism => 1.10,
+            Ideology::Fascism => 1.40,
+            Ideology::NationalSocialism => 1.60,
+            Ideology::Communism => 1.25,
+        }
+    }
+
+    /// Possible ideological shifts and their relative weights. The current
+    /// ideology is never included.
+    fn transitions(self) -> &'static [(Ideology, f32)] {
+        use Ideology::*;
+        match self {
+            Democracy => &[
+                (Monarchy, 2.0),
+                (Authoritarianism, 2.0),
+                (Fascism, 0.7),
+                (NationalSocialism, 0.4),
+                (Communism, 1.0),
+            ],
+            Monarchy => &[
+                (Democracy, 3.0),
+                (Authoritarianism, 2.0),
+                (Fascism, 1.0),
+                (NationalSocialism, 0.4),
+                (Communism, 0.8),
+            ],
+            Authoritarianism => &[
+                (Democracy, 2.2),
+                (Monarchy, 1.3),
+                (Fascism, 1.6),
+                (NationalSocialism, 1.0),
+                (Communism, 1.4),
+            ],
+            Fascism => &[
+                (Authoritarianism, 2.2),
+                (NationalSocialism, 1.8),
+                (Monarchy, 0.9),
+                (Democracy, 0.7),
+                (Communism, 0.4),
+            ],
+            NationalSocialism => &[
+                (Authoritarianism, 2.2),
+                (Fascism, 2.0),
+                (Monarchy, 0.8),
+                (Democracy, 0.5),
+                (Communism, 0.3),
+            ],
+            Communism => &[
+                (Authoritarianism, 2.0),
+                (Democracy, 1.3),
+                (NationalSocialism, 0.4),
+                (Fascism, 0.5),
+                (Monarchy, 0.8),
+            ],
+        }
+    }
+}
+
+impl Default for Ideology {
+    fn default() -> Self {
+        Ideology::Democracy
+    }
+}
+
+/// Default regimes for the modern 2022 map.
+fn default_modern_ideology(code: &str) -> Ideology {
+    match code {
+        "GB" | "ES" | "SE" | "NO" | "DK" | "NL" | "BE" | "LU" | "MC" | "LI" | "AD" => {
+            Ideology::Monarchy
+        }
+        "RU" | "BY" | "TR" => Ideology::Authoritarianism,
+        _ => Ideology::Democracy,
+    }
+}
+
 #[derive(Deserialize)]
 #[allow(dead_code)]
 struct ScenarioCountryDef {
     code: String,
     name: String,
     color: String,
+    #[serde(default)]
+    ideology: Option<String>,
     #[serde(default)]
     capital_from: Option<String>,
     #[serde(default)]
@@ -78,16 +264,26 @@ struct ScenarioFile {
 struct ScenarioSetup {
     scenario: Scenario,
     data: MapData,
+    ideologies: Vec<Ideology>,
     initial_wars: Vec<(usize, usize)>,
 }
 
 fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
     match scenario {
-        Scenario::Modern2022 => ScenarioSetup {
-            scenario,
-            data: load_map(),
-            initial_wars: Vec::new(),
-        },
+        Scenario::Modern2022 => {
+            let data = load_map();
+            let ideologies = data
+                .countries
+                .iter()
+                .map(|c| default_modern_ideology(&c.code))
+                .collect();
+            ScenarioSetup {
+                scenario,
+                data,
+                ideologies,
+                initial_wars: Vec::new(),
+            }
+        }
         Scenario::Europe1939 => {
             let base = load_map();
             let file: ScenarioFile =
@@ -96,8 +292,15 @@ fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
 
             let mut index: BTreeMap<String, usize> = BTreeMap::new();
             let mut new_countries = Vec::with_capacity(file.countries.len());
+            let mut ideologies = Vec::with_capacity(file.countries.len());
             for (i, c) in file.countries.iter().enumerate() {
                 index.insert(c.code.clone(), i);
+                let ideology = match &c.ideology {
+                    Some(key) => Ideology::from_key(key)
+                        .unwrap_or_else(|| panic!("unknown 1939 ideology {key} for {}", c.code)),
+                    None => Ideology::default(),
+                };
+                ideologies.push(ideology);
                 let capital_label = if let Some(from) = &c.capital_from {
                     base.countries
                         .iter()
@@ -167,6 +370,7 @@ fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
             ScenarioSetup {
                 scenario,
                 data,
+                ideologies,
                 initial_wars,
             }
         }
@@ -193,6 +397,7 @@ pub enum EventKind {
     Capture,
     NewCountry,
     Death,
+    Ideology,
 }
 
 pub struct GameEvent {
@@ -210,6 +415,8 @@ pub struct Country {
     pub capital_name: String,
     pub capital_pos: Option<[f32; 2]>,
     pub alive: bool,
+    pub ideology: Ideology,
+    pub ideology_since: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -334,6 +541,7 @@ impl Game {
         let ScenarioSetup {
             scenario,
             data,
+            ideologies,
             initial_wars,
         } = setup;
         let n = data.countries.len();
@@ -384,6 +592,8 @@ impl Game {
                     capital_name,
                     capital_pos,
                     alive: true,
+                    ideology: ideologies[cid],
+                    ideology_since: 0,
                 }
             })
             .collect();
@@ -417,7 +627,7 @@ impl Game {
                 "Мир сотворён. Вы — бог Европы: объявляйте войны, даруйте земли и создавайте государства."
             }
             Scenario::Europe1939 => {
-                "1 сентября 1939 года. Германия напала на Польшу — Европа вступает в войну."
+                "1 сентября 1939 года. Третий рейх напал на Польшу — Европа вступает в войну."
             }
         };
         game.log(EventKind::Info, intro.to_string());
@@ -547,7 +757,8 @@ impl Game {
         }
         let tv = self.total_value(cid);
         let regions = self.owned[cid].len() as f64;
-        0.5 + tv.sqrt() * 0.30 + regions.sqrt() * 0.22
+        (0.5 + tv.sqrt() * 0.30 + regions.sqrt() * 0.22)
+            * self.countries[cid].ideology.army_growth_mult()
     }
 
     /// Linear size penalty (`sqrt(area)`) used by both capture cost and
@@ -805,6 +1016,9 @@ impl Game {
         let color = self.pick_new_color(rid);
         let capital_name = self.data.regions[rid].name.clone();
         let capital_pos = self.data.regions[rid].label;
+        let inherited_ideology = self.owner[rid]
+            .map(|o| self.countries[o].ideology)
+            .unwrap_or_default();
         self.countries.push(Country {
             name: format!("Новая страна {}", num),
             color,
@@ -813,6 +1027,8 @@ impl Game {
             capital_name,
             capital_pos: Some(capital_pos),
             alive: true,
+            ideology: inherited_ideology,
+            ideology_since: self.day,
         });
         self.owned.push(Vec::new());
         let old = self.transfer_region_raw(rid, Some(cid));
@@ -854,6 +1070,69 @@ impl Game {
             format!("{} теперь называется {}", old, new_name),
         );
         true
+    }
+
+    /// God power: impose any ideology on a country. Resets its period of
+    /// stability so the change is not immediately overturned.
+    pub fn set_ideology(&mut self, cid: usize, ideology: Ideology) -> bool {
+        let Some(c) = self.countries.get_mut(cid) else {
+            return false;
+        };
+        if c.ideology == ideology {
+            return false;
+        }
+        let old = c.ideology;
+        c.ideology = ideology;
+        c.ideology_since = self.day;
+        let name = c.name.clone();
+        self.log(
+            EventKind::Ideology,
+            format!("{}: {} → {}", name, old.label(), ideology.label()),
+        );
+        true
+    }
+
+    fn pick_new_ideology(&mut self, current: Ideology) -> Ideology {
+        let options = current.transitions();
+        let total: f32 = options.iter().map(|(_, w)| *w).sum();
+        let mut roll = self.rng.f32() * total;
+        for &(ideology, weight) in options {
+            if roll < weight {
+                return ideology;
+            }
+            roll -= weight;
+        }
+        options
+            .last()
+            .map(|(ideology, _)| *ideology)
+            .unwrap_or_default()
+    }
+
+    /// Countries may change their ideology on their own after a period of
+    /// stability; wars and heavy losses increase the chance.
+    fn maybe_change_ideologies(&mut self) {
+        let n = self.countries.len();
+        for cid in 0..n {
+            if !self.countries[cid].alive
+                || self.day.saturating_sub(self.countries[cid].ideology_since)
+                    < IDEOLOGY_MIN_STABLE_DAYS
+            {
+                continue;
+            }
+            let mut chance = IDEOLOGY_CHANGE_CHANCE;
+            if self.country_at_war(cid) {
+                chance *= IDEOLOGY_WAR_CHANCE_MULT;
+            }
+            let max = self.max_army(cid);
+            if max > 0.0 && self.countries[cid].army < max * 0.3 {
+                chance *= IDEOLOGY_LOW_ARMY_MULT;
+            }
+            if self.rng.f32() >= chance {
+                continue;
+            }
+            let next = self.pick_new_ideology(self.countries[cid].ideology);
+            self.set_ideology(cid, next);
+        }
     }
 
     /// Pick the next stretch of border. Land offensives are preferred, but a
@@ -1163,7 +1442,22 @@ impl Game {
         if list.is_empty() {
             return;
         }
-        let idx = (self.rng.next_u64() as usize) % list.len();
+        let weights: Vec<f64> = list
+            .iter()
+            .map(|&(a, b)| {
+                self.countries[a].ideology.aggression() * self.countries[b].ideology.aggression()
+            })
+            .collect();
+        let total: f64 = weights.iter().sum();
+        let mut roll = self.rng.f32() as f64 * total;
+        let mut idx = list.len() - 1;
+        for (i, weight) in weights.iter().enumerate() {
+            if roll < *weight {
+                idx = i;
+                break;
+            }
+            roll -= weight;
+        }
         let (a, b) = list[idx];
         if self.declare_war(a, b) {
             self.last_ai_war_day = self.day;
@@ -1292,6 +1586,7 @@ impl Game {
         }
 
         self.maybe_start_ai_war();
+        self.maybe_change_ideologies();
 
         // Battles: one border front per war.
         let keys: Vec<(usize, usize)> = self.wars.keys().copied().collect();
@@ -1717,9 +2012,89 @@ mod tests {
         assert_eq!(g.owner[region("Гродненская область")], Some(pol));
         assert_eq!(g.owner[region("Истрийская жупания")], Some(ita));
         assert_eq!(g.owner[region("Добричская область")], Some(rom));
+        assert_eq!(g.countries[ger].name, "Третий рейх");
+        assert_eq!(
+            g.countries[ger].ideology,
+            Ideology::NationalSocialism,
+            "1939 Germany should start national-socialist"
+        );
+        assert_eq!(g.countries[pol].ideology, Ideology::Authoritarianism);
+        assert_eq!(
+            g.countries[country_id(&g, "SUN")].ideology,
+            Ideology::Communism
+        );
+        assert_eq!(
+            g.countries[country_id(&g, "GBR")].ideology,
+            Ideology::Monarchy
+        );
+        assert_eq!(
+            g.countries[country_id(&g, "FRA")].ideology,
+            Ideology::Democracy
+        );
+        assert_eq!(g.countries[ita].ideology, Ideology::Fascism);
         assert_eq!(g.countries[ger].capital_name, "Берлин");
         assert_eq!(g.countries[pol].capital_name, "Варшава");
         assert_eq!(g.countries[lit].capital_name, "Каунас");
+    }
+
+    #[test]
+    fn ideologies_can_be_imposed_inherited_and_affect_growth() {
+        let mut g = Game::new_scenario(42, Scenario::Europe1939);
+        let ger = country_id(&g, "GER");
+        assert!(!g.set_ideology(ger, Ideology::NationalSocialism));
+        assert!(g.set_ideology(ger, Ideology::Democracy));
+        assert_eq!(g.countries[ger].ideology, Ideology::Democracy);
+        assert_eq!(g.countries[ger].ideology_since, g.day);
+        assert!(g.events.iter().any(|e| e.kind == EventKind::Ideology));
+
+        // Modern Germany keeps its normal name and starts as a democracy.
+        let mut modern = Game::new(100);
+        let de = country_id(&modern, "DE");
+        assert_eq!(modern.countries[de].name, "Германия");
+        assert_eq!(modern.countries[de].ideology, Ideology::Democracy);
+        let base_growth = modern.army_growth(de);
+        assert!(modern.set_ideology(de, Ideology::NationalSocialism));
+        assert!(
+            modern.army_growth(de) > base_growth,
+            "ideology should change army growth"
+        );
+
+        // A newly independent region inherits the parent country's ideology.
+        let rid = modern.owned[de][0];
+        let new_id = modern.new_country_from_region(rid).unwrap();
+        assert_eq!(
+            modern.countries[new_id].ideology,
+            Ideology::NationalSocialism
+        );
+    }
+
+    #[test]
+    fn countries_change_ideology_over_time_with_chance() {
+        let mut g = Game::new_scenario(123, Scenario::Modern2022);
+        let before: Vec<Ideology> = g.countries.iter().map(|c| c.ideology).collect();
+
+        // Fresh governments are stable for a while.
+        g.day = 10;
+        g.maybe_change_ideologies();
+        assert!(
+            g.countries
+                .iter()
+                .zip(before.iter())
+                .all(|(c, old)| c.ideology == *old)
+        );
+
+        // Over several years random ideological shifts should happen.
+        for _ in 0..4000 {
+            g.day += 1;
+            g.maybe_change_ideologies();
+        }
+        assert!(
+            g.countries
+                .iter()
+                .zip(before.iter())
+                .any(|(c, old)| c.ideology != *old),
+            "countries should spontaneously change ideology with some chance"
+        );
     }
 
     #[test]
