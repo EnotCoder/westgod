@@ -223,7 +223,9 @@ fn default_modern_ideology(code: &str) -> Ideology {
         "GB" | "ES" | "SE" | "NO" | "DK" | "NL" | "BE" | "LU" | "MC" | "LI" | "AD" => {
             Ideology::Monarchy
         }
-        "RU" | "BY" | "TR" => Ideology::Authoritarianism,
+        "RU" | "BY" | "TR" | "AZ" | "KZ" | "UZ" | "TM" | "IR" | "SY" | "AF" => {
+            Ideology::Authoritarianism
+        }
         _ => Ideology::Democracy,
     }
 }
@@ -1631,8 +1633,8 @@ mod tests {
     #[test]
     fn map_loads_with_regions_and_adjacency() {
         let g = Game::new(42);
-        assert_eq!(g.data.regions.len(), 730);
-        assert_eq!(g.data.countries.len(), 46);
+        assert_eq!(g.data.regions.len(), 859);
+        assert_eq!(g.data.countries.len(), 57);
         assert!(g.data.adj.iter().all(|a| !a.is_empty()));
         assert!(g.countries.iter().all(|c| c.alive));
         // Microstates are represented by one region each, and Vatican is gone.
@@ -1646,6 +1648,19 @@ mod tests {
             assert_eq!(g.owned[cid].len(), 1, "{code} should be a single region");
         }
         assert!(g.data.countries.iter().all(|c| c.code != "VA"));
+        // The map reaches the Urals and includes the Caucasus and western
+        // Central Asia / Middle East.
+        for code in [
+            "GE", "AM", "AZ", "KZ", "UZ", "TM", "IR", "IQ", "SY", "LB", "AF",
+        ] {
+            country_id(&g, code);
+        }
+        assert!(
+            g.data
+                .regions
+                .iter()
+                .any(|r| r.name == "Свердловская область")
+        );
         assert!(g.countries.iter().all(|c| c.capital.is_some()));
         assert!(g.data.land_adj.iter().any(|a| !a.is_empty()));
         assert!(g.data.sea_adj.iter().any(|a| !a.is_empty()));
@@ -1971,7 +1986,7 @@ mod tests {
     #[test]
     fn scenario_1939_starts_with_borders_and_opening_wars() {
         let g = Game::new_scenario(42, Scenario::Europe1939);
-        assert_eq!(g.data.countries.len(), 33);
+        assert_eq!(g.data.countries.len(), 36);
         assert!(
             g.countries
                 .iter()
@@ -2035,6 +2050,10 @@ mod tests {
         assert_eq!(g.countries[ger].capital_name, "Берлин");
         assert_eq!(g.countries[pol].capital_name, "Варшава");
         assert_eq!(g.countries[lit].capital_name, "Каунас");
+        assert_eq!(g.owner[region("Кахетия")], Some(country_id(&g, "SUN")));
+        assert_eq!(g.owner[region("Тегеран")], Some(country_id(&g, "IRN")));
+        assert_eq!(g.owner[region("Багдад")], Some(country_id(&g, "IRQ")));
+        assert_eq!(g.owner[region("Герат")], Some(country_id(&g, "AFG")));
     }
 
     #[test]
@@ -2111,7 +2130,7 @@ mod tests {
         g.switch_scenario(Scenario::Modern2022);
         assert_eq!(g.scenario, Scenario::Modern2022);
         assert!(g.ai_wars, "AI setting should survive switching scenario");
-        assert_eq!(g.countries.len(), 46);
+        assert_eq!(g.countries.len(), 57);
         assert!(g.wars.is_empty());
         assert_eq!(g.date_string(), "1 января 2022");
     }

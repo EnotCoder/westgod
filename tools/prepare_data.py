@@ -69,11 +69,22 @@ COUNTRIES = {
     "UKR": ("UA", "Украина"),
     "GBR": ("GB", "Великобритания"),
     "CYP": ("CY", "Кипр"),
+    "GEO": ("GE", "Грузия"),
+    "ARM": ("AM", "Армения"),
+    "AZE": ("AZ", "Азербайджан"),
+    "KAZ": ("KZ", "Казахстан"),
+    "UZB": ("UZ", "Узбекистан"),
+    "TKM": ("TM", "Туркменистан"),
+    "IRN": ("IR", "Иран"),
+    "SYR": ("SY", "Сирия"),
+    "LBN": ("LB", "Ливан"),
+    "IRQ": ("IQ", "Ирак"),
+    "AFG": ("AF", "Афганистан"),
 }
 
 # Countries whose admin-1 units are too small/fragmented are grouped into
 # their higher level statistical region (Natural Earth "region" field).
-MERGE_BY_REGION = {"FRA", "ITA", "GBR", "ESP", "LVA", "SVN", "MKD", "IRL", "KOS", "HUN"}
+MERGE_BY_REGION = {"FRA", "ITA", "GBR", "ESP", "LVA", "SVN", "MKD", "IRL", "KOS", "HUN", "AZE"}
 
 # Microstates are never split into several regions: each is a single region.
 SINGLE_REGION = {"AND", "LIE", "LUX", "MCO", "MLT", "SMR"}
@@ -126,10 +137,22 @@ CAPITALS = {
     "UA": ("Киев", 30.5234, 50.4501),
     "GB": ("Лондон", -0.1276, 51.5072),
     "CY": ("Никосия", 33.3823, 35.1856),
+    "GE": ("Тбилиси", 44.8271, 41.7151),
+    "AM": ("Ереван", 44.5152, 40.1872),
+    "AZ": ("Баку", 49.8671, 40.4093),
+    "KZ": ("Астана", 71.4304, 51.1282),
+    "UZ": ("Ташкент", 69.2401, 41.2995),
+    "TM": ("Ашхабад", 58.3794, 37.9490),
+    "IR": ("Тегеран", 51.3890, 35.6892),
+    "SY": ("Дамаск", 36.2919, 33.5138),
+    "LB": ("Бейрут", 35.5018, 33.8938),
+    "IQ": ("Багдад", 44.3661, 33.3152),
+    "AF": ("Кабул", 69.1700, 34.5300),
 }
 
-# Bounding box of the map (Europe, including European Russia and Turkey).
-LON_MIN, LON_MAX = -25.5, 45.5
+# Bounding box of the map (Europe, European Russia up to the Urals,
+# the Caucasus, Middle East and western Central Asia).
+LON_MIN, LON_MAX = -25.5, 66.0
 LAT_MIN, LAT_MAX = 33.3, 71.5
 
 # Lambert conformal conic projection parameters.
@@ -161,6 +184,14 @@ LABEL_OVERRIDE = {
     "SWE": (15.5, 62.0),
     "FIN": (26.0, 62.5),
     "UKR": (31.2, 49.2),
+    "KAZ": (61.0, 49.5),
+    "UZB": (61.0, 42.5),
+    "TKM": (58.7, 39.4),
+    "IRN": (54.5, 34.8),
+    "SYR": (38.8, 35.2),
+    "LBN": (35.9, 34.0),
+    "IRQ": (43.5, 34.8),
+    "AFG": (62.0, 35.0),
 }
 
 
@@ -767,6 +798,16 @@ REGION_RU.update({
     ("ITA", "Apulia"): "Апулия",
     ("ITA", "Sicily"): "Сицилия",
     ("SVN", "Notranjsko-kraška"): "Нотраньско-Крашка",
+    ("AZE", "Absheron Economic Region"): "Апшеронский экономический район",
+    ("AZE", "Aran Economic Region"): "Аранский экономический район",
+    ("AZE", "Daghlig Shirvan Economic Region"): "Горно-Ширванский экономический район",
+    ("AZE", "Ganja-Gazakh Economic Region"): "Гянджа-Газахский экономический район",
+    ("AZE", "Guba-Khachmaz Economic Region"): "Губа-Хачмазский экономический район",
+    ("AZE", "Kalbajar-Lachin Economic Region"): "Кельбаджар-Лачинский экономический район",
+    ("AZE", "Lankaran Economic Region"): "Ленкоранский экономический район",
+    ("AZE", "Naxçıvan Autonomous Republic"): "Нахчыванская Автономная Республика",
+    ("AZE", "Shaki-Zaqatala Economic Region"): "Шеки-Закатальский экономический район",
+    ("AZE", "Yukhari Garabakh Economic Region"): "Верхне-Карабахский экономический район",
 })
 
 

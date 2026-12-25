@@ -267,6 +267,30 @@
       "color": "#f2c14e",
       "capital_from": "LI",
       "capital_name": "Вадуц"
+    },
+    {
+      "code": "IRN",
+      "name": "Иран",
+      "ideology": "monarchy",
+      "color": "#6d597a",
+      "capital_from": "IR",
+      "capital_name": "Тегеран"
+    },
+    {
+      "code": "IRQ",
+      "name": "Ирак",
+      "ideology": "monarchy",
+      "color": "#c9a227",
+      "capital_from": "IQ",
+      "capital_name": "Багдад"
+    },
+    {
+      "code": "AFG",
+      "name": "Афганистан",
+      "ideology": "monarchy",
+      "color": "#5b8c85",
+      "capital_from": "AF",
+      "capital_name": "Кабул"
     }
   ],
   "base_map": {
@@ -315,7 +339,18 @@
     "SI": "YUG",
     "SE": "SWE",
     "TR": "TUR",
-    "UA": "SUN"
+    "UA": "SUN",
+    "GE": "SUN",
+    "AM": "SUN",
+    "AZ": "SUN",
+    "KZ": "SUN",
+    "UZ": "SUN",
+    "TM": "SUN",
+    "IR": "IRN",
+    "SY": "FRA",
+    "LB": "FRA",
+    "IQ": "IRQ",
+    "AF": "AFG"
   },
   "overrides": {
     "PL": {
