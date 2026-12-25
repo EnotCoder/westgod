@@ -2,6 +2,7 @@ mod app;
 mod data;
 mod game;
 mod render;
+mod terrain;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

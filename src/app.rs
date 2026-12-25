@@ -12,6 +12,7 @@ use eframe::egui::{
 use crate::data::{MapData, RegionDef, parse_hex, region_at};
 use crate::game::{EventKind, Game, Ideology, Scenario};
 use crate::render::MapRenderer;
+use crate::terrain::Terrain;
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
 const PANEL_BG2: Color32 = Color32::from_rgb(18, 29, 46);
@@ -109,6 +110,7 @@ struct PointerDrag {
 pub struct App {
     game: Game,
     renderer: MapRenderer,
+    terrain: Terrain,
     tex: Option<TextureHandle>,
     coast_tex: Option<TextureHandle>,
     front_tex: Option<TextureHandle>,
@@ -238,6 +240,7 @@ impl App {
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0x1234_5678_9ABC_DEF0);
         let game = Game::new_scenario(seed, Scenario::Europe1939);
+        let terrain = Terrain::generate(&game.data);
         let mut renderer = MapRenderer::new(&game.data);
         renderer.rebuild_full(&game.data, &game.owner, &game.countries);
         let tex = ctx.load_texture("europe_map", renderer.image(), TextureOptions::LINEAR);
@@ -257,6 +260,7 @@ impl App {
             rendered_front_key: 0,
             game,
             renderer,
+            terrain,
             tex: Some(tex),
             coast_tex: Some(coast_tex),
             front_tex: Some(front_tex),
@@ -1504,7 +1508,7 @@ impl App {
             "Фронты идут по границам, а морские десанты высаживаются с кораблей.",
             "«Новая страна» — провозгласить независимость области.",
             "Идеологию страны можно сменить в её панели справа; сами страны тоже меняют её со временем.",
-            "Колесо — масштаб; перетаскивание, ПКМ или СКМ — сдвиг карты.",
+            "Колесо — масштаб (приблизьте карту до рельефа, полей, гор, холмов и оврагов); перетаскивание, ПКМ или СКМ — сдвиг карты.",
             "Пробел — пауза, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
         ] {
             ui.label(
@@ -1665,7 +1669,7 @@ impl App {
     fn hint_text(&self) -> String {
         match self.tool {
             Tool::Cursor => {
-                "Клик — выбрать область · Колесо — масштаб · Перетаскивание — сдвиг карты · H — только карта"
+                "Клик — выбрать область · Колесо — масштаб (рельеф и поля проявляются при приближении) · Перетаскивание — сдвиг карты · H — только карта"
                     .to_string()
             }
             Tool::Assign => match self.paint_target {
@@ -1764,23 +1768,8 @@ impl App {
         // Background.
         painter.rect_filled(rect, 0.0, Color32::from_rgb(5, 10, 19));
 
-        // Clamp view and compute transform.
+        // Clamp view and compute transform for input handling.
         self.clamp_pan(rect);
-        let mut xf = self.compute_xf(rect);
-
-        // Draw baked map, front overlays and the coastline overlay. All three
-        // share the same world-aligned rectangle and are sampled on the GPU.
-        let dest = xf.map_rect(self.game.data.aspect);
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        if let Some(tex) = &self.tex {
-            painter.image(tex.id(), dest, uv, Color32::WHITE);
-        }
-        if let Some(tex) = &self.front_tex {
-            painter.image(tex.id(), dest, uv, Color32::WHITE);
-        }
-        if let Some(tex) = &self.coast_tex {
-            painter.image(tex.id(), dest, uv, Color32::WHITE);
-        }
 
         // ---- Input --------------------------------------------------------
         let (
@@ -1893,8 +1882,25 @@ impl App {
             }
         }
 
-        // Recompute transform after any pan/zoom.
-        xf = self.compute_xf(rect);
+        // Recompute transform after any pan/zoom so the map itself never lags
+        // one frame behind the input and its overlays.
+        let xf = self.compute_xf(rect);
+
+        // Draw baked map, zoom-dependent terrain detail, front overlays and
+        // the coastline overlay. All share the same world-aligned rectangle.
+        let dest = xf.map_rect(self.game.data.aspect);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        if let Some(tex) = &self.tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        self.terrain
+            .paint(&painter, xf.origin, xf.scale, rect, self.view_zoom);
+        if let Some(tex) = &self.front_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.coast_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
 
         // Hover detection.
         let hovering_drag_pan = self.drag.as_ref().map_or(false, |d| d.moved && !d.painting);
