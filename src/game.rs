@@ -32,6 +32,10 @@ const SOLDIER_TRAVEL_DAYS: f32 = 5.0;
 const SOLDIER_MIN_SPEED: f32 = 0.0045;
 const SOLDIER_MAX_SPEED: f32 = 0.045;
 
+/// A war can press several separate offensives at once, one per contested
+/// target region, instead of funnelling every attack through one border front.
+const MAX_FRONTS_PER_WAR: usize = 3;
+
 /// Playable historical setup. Both scenarios share the same region geometry,
 /// but have different countries, borders, starting dates and opening wars.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -473,8 +477,9 @@ pub enum FrontKind {
     Naval,
 }
 
-/// A single contested stretch of the border. Keeping one front per war makes
-/// offensives advance along a border instead of jumping between random spots.
+/// One contested stretch of the border. Each war keeps several fronts so
+/// offensives advance in parallel at different places instead of jumping
+/// between random spots.
 #[derive(Clone)]
 pub struct Front {
     pub attacker: usize,
@@ -483,6 +488,8 @@ pub struct Front {
     pub target: usize,
     pub progress: f32,
     pub kind: FrontKind,
+    /// Consecutive days this particular offensive has failed to move.
+    pub stall_days: u32,
 }
 
 /// Read-only front data used by the map renderer to paint partial captures.
@@ -544,7 +551,8 @@ struct ActiveFront {
 pub struct War {
     pub a: usize,
     pub b: usize,
-    pub front: Option<Front>,
+    /// Active offensives, all advancing on the same day.
+    pub fronts: Vec<Front>,
     pub start_day: u32,
     pub last_capture_day: u32,
     /// Last captured region. New fronts are chosen next to it so the war
@@ -553,9 +561,6 @@ pub struct War {
     /// Consecutive days without any possible front (e.g. no shared border or
     /// sea route left); such a war is ended automatically.
     pub stalled_days: u32,
-    /// Days the current offensive has failed to move; after a while the
-    /// initiative passes to the other side (or another stretch of border).
-    pub front_stall_days: u32,
 }
 
 pub struct Rng(u64);
@@ -768,9 +773,7 @@ impl Game {
         let keys: Vec<(usize, usize)> = game.wars.keys().copied().collect();
         for key in keys {
             if let Some(mut war) = game.wars.remove(&key) {
-                if war.front.is_none() {
-                    war.front = game.pick_front(&war);
-                }
+                game.fill_fronts(&mut war);
                 game.wars.insert(key, war);
             }
         }
@@ -903,7 +906,7 @@ impl Game {
     /// left makes the attacker bleed while the region is being occupied.
     pub fn region_defense(&self, rid: usize) -> f64 {
         let r = &self.data.regions[rid];
-        2.5 + r.value as f64 * 2.2 + self.region_size(rid) * 0.8
+        2.8 + r.value as f64 * 2.35 + self.region_size(rid) * 0.88
     }
 
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
@@ -958,12 +961,11 @@ impl Game {
             War {
                 a: key.0,
                 b: key.1,
-                front: None,
+                fronts: Vec::new(),
                 start_day: self.day,
                 last_capture_day: self.day,
                 focus: None,
                 stalled_days: 0,
-                front_stall_days: 0,
             },
         );
         let (na, nb) = (
@@ -1276,13 +1278,41 @@ impl Game {
         self.last_ideology_change_day = self.day;
     }
 
+    /// Fill a war's available offensive slots. Different fronts always target
+    /// different regions so captures can happen in several places at once.
+    fn fill_fronts(&mut self, war: &mut War) {
+        while war.fronts.len() < MAX_FRONTS_PER_WAR {
+            let Some(front) = self.pick_front(war) else {
+                break;
+            };
+            war.fronts.push(front);
+        }
+    }
+
     /// Pick the next stretch of border. Land offensives are preferred, but a
     /// coastal country can launch an amphibious operation from time to time.
     fn pick_front(&mut self, war: &War) -> Option<Front> {
-        let land_a = self.front_candidates(war.a, war.b, FrontKind::Land);
-        let land_b = self.front_candidates(war.b, war.a, FrontKind::Land);
-        let sea_a = self.front_candidates(war.a, war.b, FrontKind::Naval);
-        let sea_b = self.front_candidates(war.b, war.a, FrontKind::Naval);
+        let untargeted = |rid: usize| war.fronts.iter().all(|f| f.target != rid);
+        let land_a: Vec<(usize, usize)> = self
+            .front_candidates(war.a, war.b, FrontKind::Land)
+            .into_iter()
+            .filter(|&(_, target)| untargeted(target))
+            .collect();
+        let land_b: Vec<(usize, usize)> = self
+            .front_candidates(war.b, war.a, FrontKind::Land)
+            .into_iter()
+            .filter(|&(_, target)| untargeted(target))
+            .collect();
+        let sea_a: Vec<(usize, usize)> = self
+            .front_candidates(war.a, war.b, FrontKind::Naval)
+            .into_iter()
+            .filter(|&(_, target)| untargeted(target))
+            .collect();
+        let sea_b: Vec<(usize, usize)> = self
+            .front_candidates(war.b, war.a, FrontKind::Naval)
+            .into_iter()
+            .filter(|&(_, target)| untargeted(target))
+            .collect();
 
         let land_available = !land_a.is_empty() || !land_b.is_empty();
         let sea_available = !sea_a.is_empty() || !sea_b.is_empty();
@@ -1334,11 +1364,14 @@ impl Game {
             target,
             progress: 0.0,
             kind,
+            stall_days: 0,
         })
     }
 
     /// Advance one front by a day. Returns true when the target was captured.
-    fn resolve_front(&mut self, front: &mut Front, war: &mut War) -> bool {
+    /// `war_fronts` is the number of simultaneous fronts in this war (the war
+    /// itself is temporarily absent from `self.wars` while it advances).
+    fn resolve_front(&mut self, front: &mut Front, war: &mut War, war_fronts: usize) -> bool {
         let att = front.attacker;
         let def = front.defender;
         let target = front.target;
@@ -1354,20 +1387,20 @@ impl Game {
             return false;
         }
 
-        // The current war was temporarily removed from the map by `tick_day`,
-        // so add 1 to the number of conflicts each country is fighting.
-        let wars_att = self
-            .wars
-            .keys()
-            .filter(|(x, y)| *x == att || *y == att)
-            .count() as f64
-            + 1.0;
-        let wars_def = self
-            .wars
-            .keys()
-            .filter(|(x, y)| *x == def || *y == def)
-            .count() as f64
-            + 1.0;
+        // Troops are split between every active front the country is fighting
+        // on. The current war was temporarily removed from the map, so its
+        // fronts are added explicitly.
+        let commitments = |cid: usize| -> f64 {
+            let other_fronts: usize = self
+                .wars
+                .values()
+                .flat_map(|w| w.fronts.iter())
+                .filter(|f| f.attacker == cid || f.defender == cid)
+                .count();
+            (other_fronts + war_fronts).max(1) as f64
+        };
+        let wars_att = commitments(att);
+        let wars_def = commitments(def);
         let def_army = self.countries[def].army;
         let naval = front.kind == FrontKind::Naval;
 
@@ -1376,16 +1409,16 @@ impl Game {
         let region_def = self.region_defense(target);
         let remaining = self.owned[def].len();
         let last_stand = if remaining <= 6 {
-            (7 - remaining) as f64 * 0.06
+            (7 - remaining) as f64 * 0.07
         } else {
             0.0
         };
         let capital_bonus = if self.countries[def].capital == Some(target) {
-            0.30
+            0.35
         } else {
             0.0
         };
-        let defense_mult = 1.10 + last_stand + capital_bonus + region_def * 0.020;
+        let defense_mult = 1.15 + last_stand + capital_bonus + region_def * 0.021;
 
         // Overextension and distance from the capital reduce attacker supply.
         let overextension =
@@ -1410,21 +1443,22 @@ impl Game {
             * supply
             * att_roll
             * if naval { 0.72 } else { 1.0 };
-        let eff_def = (def_army / wars_def.sqrt()) * defense_mult * def_roll + region_def + 1.5;
+        let eff_def =
+            (def_army / wars_def.sqrt()) * defense_mult * def_roll + region_def * 1.15 + 1.8;
         let ratio = eff_att / (eff_att + eff_def);
 
-        let mut delta = (ratio - 0.30) * 0.60 + 0.015;
+        let mut delta = (ratio - 0.32) * 0.48 + 0.008;
         if naval {
-            delta *= 0.68;
+            delta *= 0.62;
         }
         let shock = self.rng.f32();
         if shock < 0.09 {
             // Breakthrough day.
-            delta *= 2.0;
+            delta *= 1.8;
         } else if shock < 0.22 {
             // Defender counterattack: the front can even be pushed back.
             delta *= 0.1;
-            let push = self.rng.range(0.02, 0.09) * if naval { 0.6 } else { 1.0 };
+            let push = self.rng.range(0.025, 0.10) * if naval { 0.6 } else { 1.0 };
             front.progress -= push;
         }
         if delta < 0.0 {
@@ -1435,8 +1469,8 @@ impl Game {
         // Attrition: both sides bleed, and the attacker keeps paying for the
         // region's resistance even when its army is much larger.
         let intensity = (region_def / 10.0).sqrt();
-        let base = eff_att.min(eff_def) * 0.018 * intensity * self.rng.range(0.7, 1.35) as f64;
-        let resistance = 0.006 + (region_def + last_stand * 20.0) * 0.0007;
+        let base = eff_att.min(eff_def) * 0.019 * intensity * self.rng.range(0.7, 1.35) as f64;
+        let resistance = 0.0065 + (region_def + last_stand * 22.0) * 0.00075;
         let att_loss =
             base * (1.35 - ratio * 0.5) + att_army * resistance * self.rng.range(0.6, 1.4) as f64;
         let def_loss =
@@ -1501,40 +1535,41 @@ impl Game {
         if !self.countries[a].alive || !self.countries[b].alive {
             return;
         }
-        if war.front.is_none() {
-            war.front = self.pick_front(&war);
-            if war.front.is_none() {
-                war.stalled_days += 1;
-            } else {
-                war.stalled_days = 0;
-            }
-        }
-        if let Some(mut front) = war.front.take() {
+        self.fill_fronts(&mut war);
+        let war_fronts = war.fronts.len().max(1);
+        let mut survivors = Vec::with_capacity(war.fronts.len());
+        for mut front in std::mem::take(&mut war.fronts) {
             let valid = self.owner[front.from] == Some(front.attacker)
                 && self.owner[front.target] == Some(front.defender);
-            if valid {
-                let before = front.progress;
-                let att_army = self.countries[front.attacker].army;
-                let def_army = self.countries[front.defender].army;
-                let captured = self.resolve_front(&mut front, &mut war);
-                if captured {
-                    war.front_stall_days = 0;
-                } else {
-                    let stuck = front.progress <= before + 0.002 && att_army < def_army * 1.1;
-                    if stuck {
-                        war.front_stall_days = war.front_stall_days.saturating_add(1);
-                    } else {
-                        war.front_stall_days = 0;
-                    }
-                    if war.front_stall_days >= 6 {
-                        // The offensive ran out of steam: let the stronger
-                        // side (or another stretch of border) take over.
-                        war.front_stall_days = 0;
-                    } else {
-                        war.front = Some(front);
-                    }
-                }
+            if !valid {
+                continue;
             }
+            let before = front.progress;
+            let att_army = self.countries[front.attacker].army;
+            let def_army = self.countries[front.defender].army;
+            let captured = self.resolve_front(&mut front, &mut war, war_fronts);
+            if captured {
+                continue;
+            }
+            let stuck = front.progress <= before + 0.002 && att_army < def_army * 1.1;
+            if stuck {
+                front.stall_days = front.stall_days.saturating_add(1);
+            } else {
+                front.stall_days = 0;
+            }
+            if front.stall_days >= 6 {
+                // This offensive ran out of steam: let another stretch of
+                // border (or the other side) take over next day.
+                continue;
+            }
+            survivors.push(front);
+        }
+        war.fronts = survivors;
+        self.fill_fronts(&mut war);
+        if war.fronts.is_empty() {
+            war.stalled_days += 1;
+        } else {
+            war.stalled_days = 0;
         }
         if self.countries[a].alive && self.countries[b].alive {
             self.wars.insert(key, war);
@@ -1646,7 +1681,7 @@ impl Game {
     fn update_ships(&mut self) {
         let mut active: Vec<(usize, usize, [f32; 2], [f32; 2])> = Vec::new();
         for war in self.wars.values() {
-            if let Some(front) = &war.front {
+            for front in &war.fronts {
                 if front.kind == FrontKind::Naval
                     && self.owner[front.target] == Some(front.defender)
                 {
@@ -1726,27 +1761,27 @@ impl Game {
     }
 
     fn active_land_fronts(&self) -> Vec<ActiveFront> {
-        self.wars
-            .iter()
-            .filter_map(|(&key, war)| {
-                let front = war.front.as_ref()?;
+        let mut out = Vec::new();
+        for (&key, war) in &self.wars {
+            for front in &war.fronts {
                 if front.kind != FrontKind::Land {
-                    return None;
+                    continue;
                 }
                 if self.owner.get(front.from).copied().flatten() != Some(front.attacker)
                     || self.owner.get(front.target).copied().flatten() != Some(front.defender)
                 {
-                    return None;
+                    continue;
                 }
-                Some(ActiveFront {
+                out.push(ActiveFront {
                     key,
                     attacker: front.attacker,
                     defender: front.defender,
                     from: front.from,
                     target: front.target,
-                })
-            })
-            .collect()
+                });
+            }
+        }
+        out
     }
 
     fn spawn_attackers(&mut self, f: &ActiveFront) {
@@ -1868,26 +1903,23 @@ impl Game {
     /// Data for the renderer: each active front paints a growing slice of its
     /// target region in the attacker's colour.
     pub fn front_views(&self) -> Vec<FrontView> {
-        self.wars
-            .values()
-            .filter_map(|war| {
-                war.front.as_ref().and_then(|front| {
-                    if self.owner[front.target] == Some(front.defender)
-                        && self.owner[front.from] == Some(front.attacker)
-                    {
-                        Some(FrontView {
-                            target: front.target,
-                            from: front.from,
-                            progress: front.progress,
-                            color: self.countries[front.attacker].color,
-                            naval: front.kind == FrontKind::Naval,
-                        })
-                    } else {
-                        None
-                    }
-                })
-            })
-            .collect()
+        let mut views = Vec::new();
+        for war in self.wars.values() {
+            for front in &war.fronts {
+                if self.owner[front.target] == Some(front.defender)
+                    && self.owner[front.from] == Some(front.attacker)
+                {
+                    views.push(FrontView {
+                        target: front.target,
+                        from: front.from,
+                        progress: front.progress,
+                        color: self.countries[front.attacker].color,
+                        naval: front.kind == FrontKind::Naval,
+                    });
+                }
+            }
+        }
+        views
     }
 
     /// Advance the simulation by one day.
@@ -1909,7 +1941,7 @@ impl Game {
         self.maybe_start_ai_war();
         self.maybe_change_ideologies();
 
-        // Battles: one border front per war.
+        // Battles: every active front of every war advances simultaneously.
         let keys: Vec<(usize, usize)> = self.wars.keys().copied().collect();
         for key in keys {
             self.advance_war(key);
@@ -2100,13 +2132,89 @@ mod tests {
         let (a, b, _) = find_pair_sharing_border(&g);
         assert!(g.declare_war(a, b));
         g.tick_day();
-        let front = g
-            .wars
-            .values()
-            .find_map(|w| w.front.as_ref())
-            .expect("war should have a front after one day");
-        assert!(front.progress > 0.0, "front should be advancing");
-        assert!(front.progress < 1.0, "region should not fall in one day");
+        let war = g.wars.values().next().expect("war should exist");
+        assert!(
+            !war.fronts.is_empty(),
+            "war should have fronts after one day"
+        );
+        assert!(
+            war.fronts.iter().any(|f| f.progress > 0.0),
+            "at least one front should be advancing"
+        );
+        assert!(
+            war.fronts.iter().all(|f| f.progress < 1.0),
+            "no region should fall in one day"
+        );
+    }
+
+    #[test]
+    fn war_opens_and_advances_several_fronts_at_once() {
+        let mut g = Game::new(999);
+        let de = country_id(&g, "DE");
+        let fr = country_id(&g, "FR");
+        assert!(g.declare_war(de, fr));
+        g.tick_day();
+        let key = (de.min(fr), de.max(fr));
+        let war = &g.wars[&key];
+        assert!(
+            war.fronts.len() >= 2,
+            "a broad border should be attacked in several places at once"
+        );
+        assert!(war.fronts.len() <= MAX_FRONTS_PER_WAR);
+        let targets: BTreeSet<usize> = war.fronts.iter().map(|f| f.target).collect();
+        assert_eq!(targets.len(), war.fronts.len(), "front targets must differ");
+        assert!(
+            war.fronts.iter().all(|f| f.progress > 0.0),
+            "all simultaneous fronts should advance on the same day"
+        );
+        assert_eq!(g.front_views().len(), war.fronts.len());
+    }
+
+    #[test]
+    fn two_fronts_can_capture_regions_on_the_same_day() {
+        let mut g = Game::new(999);
+        let de = country_id(&g, "DE");
+        let fr = country_id(&g, "FR");
+        assert!(g.declare_war(de, fr));
+        g.tick_day();
+        let key = (de.min(fr), de.max(fr));
+        g.grant_army(de, 5000.0);
+        g.grant_army(fr, 5000.0);
+
+        let expected: Vec<(usize, usize, usize)> = {
+            let war = g.wars.get_mut(&key).unwrap();
+            war.fronts
+                .iter_mut()
+                .take(2)
+                .map(|f| {
+                    f.progress = 1.5;
+                    (f.target, f.attacker, f.defender)
+                })
+                .collect()
+        };
+        assert_eq!(
+            expected.len(),
+            2,
+            "need two fronts for a simultaneous capture"
+        );
+        let before = g.pending_captures.len();
+        g.tick_day();
+        let captured: Vec<usize> = g.pending_captures[before..]
+            .iter()
+            .map(|&(rid, _)| rid)
+            .collect();
+        for (target, attacker, defender) in expected {
+            assert_eq!(
+                g.owner[target],
+                Some(attacker),
+                "target {target} should fall to its attacker"
+            );
+            assert_ne!(attacker, defender);
+            assert!(
+                captured.contains(&target),
+                "both fronts should capture their regions in the same day"
+            );
+        }
     }
 
     #[test]
@@ -2119,10 +2227,9 @@ mod tests {
             g.tick_day();
         }
         assert!(
-            g.wars.values().any(|w| w
-                .front
-                .as_ref()
-                .map_or(false, |f| f.kind == FrontKind::Naval)),
+            g.wars
+                .values()
+                .any(|w| w.fronts.iter().any(|f| f.kind == FrontKind::Naval)),
             "FR-GB should fight across the sea"
         );
         assert!(!g.ships.is_empty(), "a naval front should have ships");
@@ -2228,19 +2335,19 @@ mod tests {
             target,
             progress: 1.5,
             kind: FrontKind::Land,
+            stall_days: 0,
         };
         let key = (a.min(b), a.max(b));
         let mut war = War {
             a: key.0,
             b: key.1,
-            front: None,
+            fronts: Vec::new(),
             start_day: g.day,
             last_capture_day: g.day,
             focus: None,
             stalled_days: 0,
-            front_stall_days: 0,
         };
-        assert!(g.resolve_front(&mut front, &mut war));
+        assert!(g.resolve_front(&mut front, &mut war, 1));
         assert_eq!(g.owner[target], Some(a));
         assert!(
             g.countries[a].army <= 5000.0 - cost + 1e-9,
@@ -2258,16 +2365,9 @@ mod tests {
         assert!(g2.declare_war(de, fr));
         g1.tick_day();
         g2.tick_day();
-        let p1 = g1.wars[&(de.min(fr), de.max(fr))]
-            .front
-            .as_ref()
-            .map(|f| f.progress)
-            .unwrap_or(0.0);
-        let p2 = g2.wars[&(de.min(fr), de.max(fr))]
-            .front
-            .as_ref()
-            .map(|f| f.progress)
-            .unwrap_or(0.0);
+        let key = (de.min(fr), de.max(fr));
+        let p1: f32 = g1.wars[&key].fronts.iter().map(|f| f.progress).sum();
+        let p2: f32 = g2.wars[&key].fronts.iter().map(|f| f.progress).sum();
         assert!(
             (p1 - p2).abs() > 1e-6,
             "same war under different fortune should not play out identically"
@@ -2326,7 +2426,7 @@ mod tests {
         assert!(g.is_at_war(svk, pol));
         assert_eq!(g.wars.len(), 4);
         assert!(
-            g.wars.values().all(|w| w.front.is_some()),
+            g.wars.values().all(|w| !w.fronts.is_empty()),
             "opening fronts should already be visible while paused"
         );
         assert!(g.events.iter().any(|e| e.kind == EventKind::War));
@@ -2527,6 +2627,16 @@ mod tests {
         );
 
         g.tick_day();
+        let key = (de.min(fr), de.max(fr));
+        let land_fronts = g.wars[&key]
+            .fronts
+            .iter()
+            .filter(|f| f.kind == FrontKind::Land)
+            .count();
+        assert!(
+            land_fronts >= 2,
+            "DE-FR should open several land fronts at once"
+        );
         let attackers: Vec<Soldier> = g
             .soldiers
             .iter()
@@ -2539,14 +2649,28 @@ mod tests {
             .filter(|s| s.side == SoldierSide::Defender)
             .cloned()
             .collect();
-        assert_eq!(attackers.len(), ATTACKER_SQUAD_SIZE);
-        assert!(defenders.len() >= 4, "each region has a defending squad");
-        let target = attackers[0].region;
-        let target_label = g.data.regions[target].label;
-        assert!(defenders.iter().all(|s| s.region == target));
-        assert!(attackers.iter().all(|s| s.region == target));
+        assert_eq!(attackers.len(), ATTACKER_SQUAD_SIZE * land_fronts);
+        let targets: BTreeSet<usize> = attackers.iter().map(|s| s.region).collect();
+        assert_eq!(
+            targets.len(),
+            land_fronts,
+            "every land front should have its own target"
+        );
+        for &target in &targets {
+            let count = attackers.iter().filter(|s| s.region == target).count();
+            assert_eq!(count, ATTACKER_SQUAD_SIZE, "one squad per front");
+            let defending = defenders.iter().filter(|s| s.region == target).count();
+            assert!(defending >= 4, "each target has a defending squad");
+        }
+        assert!(defenders.iter().all(|s| targets.contains(&s.region)));
 
-        let before: Vec<(u8, [f32; 2])> = attackers.iter().map(|s| (s.slot, s.pos)).collect();
+        let target = *targets.iter().next().unwrap();
+        let target_label = g.data.regions[target].label;
+        let before: Vec<(u8, [f32; 2])> = attackers
+            .iter()
+            .filter(|s| s.region == target)
+            .map(|s| (s.slot, s.pos))
+            .collect();
         g.tick_day();
         for &(slot, old_pos) in &before {
             let Some(now) = g
@@ -2591,8 +2715,9 @@ mod tests {
         g.tick_day();
         let key = (de.min(fr), de.max(fr));
         let front0 = g.wars[&key]
-            .front
-            .clone()
+            .fronts
+            .first()
+            .cloned()
             .expect("front should exist after a day");
         let attacker = front0.attacker;
         let defender = front0.defender;
@@ -2620,14 +2745,13 @@ mod tests {
         let mut war = War {
             a: key.0,
             b: key.1,
-            front: None,
+            fronts: Vec::new(),
             start_day: g.day,
             last_capture_day: g.day,
             focus: None,
             stalled_days: 0,
-            front_stall_days: 0,
         };
-        assert!(g.resolve_front(&mut front, &mut war));
+        assert!(g.resolve_front(&mut front, &mut war, 1));
         assert_eq!(g.owner[target], Some(attacker));
         assert_eq!(defenders_in_region(&g, target, defender), 0);
         assert!(g.pending_captures.iter().any(|&(rid, _)| rid == target));
