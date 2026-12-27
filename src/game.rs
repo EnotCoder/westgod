@@ -13,8 +13,11 @@ const AI_WAR_COOLDOWN: u32 = 45;
 const AI_WAR_MIN_DAY: u32 = 25;
 
 /// Governments are stable for a while after coming to power, then may change
-/// on their own. War and severe losses make a crisis more likely.
-const IDEOLOGY_CHANGE_CHANCE: f32 = 0.0011;
+/// on their own. Spontaneous shifts are as rare as AI wars: one global roll
+/// per day, with the same chance and cooldown as starting a war. War and
+/// severe losses make a crisis more likely for that particular country.
+const IDEOLOGY_CHANGE_CHANCE: f32 = AI_WAR_CHANCE;
+const IDEOLOGY_COOLDOWN: u32 = AI_WAR_COOLDOWN;
 const IDEOLOGY_MIN_STABLE_DAYS: u32 = 60;
 const IDEOLOGY_WAR_CHANCE_MULT: f32 = 2.5;
 const IDEOLOGY_LOW_ARMY_MULT: f32 = 1.4;
@@ -641,6 +644,7 @@ pub struct Game {
     pub ships: Vec<Ship>,
     pub soldiers: Vec<Soldier>,
     pub last_ai_war_day: u32,
+    pub last_ideology_change_day: u32,
 }
 
 impl Game {
@@ -729,6 +733,7 @@ impl Game {
             ships: Vec::new(),
             soldiers: Vec::new(),
             last_ai_war_day: 0,
+            last_ideology_change_day: 0,
         };
         for cid in 0..n {
             let mx = game.max_army(cid);
@@ -1229,7 +1234,12 @@ impl Game {
     /// Countries may change their ideology on their own after a period of
     /// stability; wars and heavy losses increase the chance.
     fn maybe_change_ideologies(&mut self) {
+        if self.day.saturating_sub(self.last_ideology_change_day) < IDEOLOGY_COOLDOWN {
+            return;
+        }
         let n = self.countries.len();
+        let mut candidates: Vec<(usize, f64)> = Vec::with_capacity(n);
+        let mut total = 0.0_f64;
         for cid in 0..n {
             if !self.countries[cid].alive
                 || self.day.saturating_sub(self.countries[cid].ideology_since)
@@ -1237,20 +1247,33 @@ impl Game {
             {
                 continue;
             }
-            let mut chance = IDEOLOGY_CHANGE_CHANCE;
+            let mut weight = 1.0_f64;
             if self.country_at_war(cid) {
-                chance *= IDEOLOGY_WAR_CHANCE_MULT;
+                weight *= IDEOLOGY_WAR_CHANCE_MULT as f64;
             }
             let max = self.max_army(cid);
             if max > 0.0 && self.countries[cid].army < max * 0.3 {
-                chance *= IDEOLOGY_LOW_ARMY_MULT;
+                weight *= IDEOLOGY_LOW_ARMY_MULT as f64;
             }
-            if self.rng.f32() >= chance {
-                continue;
-            }
-            let next = self.pick_new_ideology(self.countries[cid].ideology);
-            self.set_ideology(cid, next);
+            candidates.push((cid, weight));
+            total += weight;
         }
+        if candidates.is_empty() || self.rng.f32() >= IDEOLOGY_CHANGE_CHANCE {
+            return;
+        }
+
+        let mut roll = self.rng.f32() as f64 * total;
+        let mut chosen = candidates[candidates.len() - 1].0;
+        for &(cid, weight) in &candidates {
+            if roll < weight {
+                chosen = cid;
+                break;
+            }
+            roll -= weight;
+        }
+        let next = self.pick_new_ideology(self.countries[chosen].ideology);
+        self.set_ideology(chosen, next);
+        self.last_ideology_change_day = self.day;
     }
 
     /// Pick the next stretch of border. Land offensives are preferred, but a
@@ -2399,18 +2422,35 @@ mod tests {
                 .all(|(c, old)| c.ideology == *old)
         );
 
-        // Over several years random ideological shifts should happen.
+        // Over several years rare ideological shifts should happen, at most
+        // one per cooldown window, just like AI wars.
+        let mut changes = 0;
+        let mut last_change: Option<u32> = None;
         for _ in 0..4000 {
             g.day += 1;
+            let before_events = g.events.len();
             g.maybe_change_ideologies();
+            if g.events.len() > before_events {
+                let changed = g.events[before_events..]
+                    .iter()
+                    .filter(|e| e.kind == EventKind::Ideology)
+                    .count();
+                assert_eq!(changed, 1, "at most one country changes per day");
+                if let Some(prev) = last_change {
+                    assert!(
+                        g.day - prev >= IDEOLOGY_COOLDOWN,
+                        "ideology shifts must stay as rare as wars"
+                    );
+                }
+                last_change = Some(g.day);
+                changes += changed;
+            }
         }
         assert!(
-            g.countries
-                .iter()
-                .zip(before.iter())
-                .any(|(c, old)| c.ideology != *old),
+            changes > 0,
             "countries should spontaneously change ideology with some chance"
         );
+        assert_eq!(g.last_ideology_change_day, last_change.unwrap());
     }
 
     #[test]

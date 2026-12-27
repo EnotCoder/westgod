@@ -685,14 +685,6 @@ impl App {
         self.rendered_front_key = 0;
     }
 
-    fn switch_scenario(&mut self, scenario: Scenario) {
-        if self.game.scenario == scenario {
-            return;
-        }
-        self.game.switch_scenario(scenario);
-        self.reset_play_session();
-    }
-
     /// Start a fresh game of the chosen era from the era-select screen.
     fn start_new_game(&mut self, scenario: Scenario) {
         if self.game.scenario == scenario {
@@ -874,12 +866,13 @@ impl App {
             let left = ((rect.width() - total_w) * 0.5).max(12.0);
             ui.horizontal(|ui| {
                 ui.add_space(left);
-                if era_card(ui, Scenario::Europe1939, card_w, card_h, &self.bold_fam) {
-                    chosen = Some(Scenario::Europe1939);
-                }
-                ui.add_space(gap);
-                if era_card(ui, Scenario::Modern2022, card_w, card_h, &self.bold_fam) {
-                    chosen = Some(Scenario::Modern2022);
+                for (i, sc) in Scenario::ALL.into_iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(gap);
+                    }
+                    if era_card(ui, sc, card_w, card_h, &self.bold_fam) {
+                        chosen = Some(sc);
+                    }
                 }
             });
             ui.add_space(18.0);
@@ -1252,48 +1245,6 @@ impl App {
         });
         ui.add_space(2.0);
         let compact = ui.available_width() < 210.0;
-        ui.horizontal(|ui| {
-            ui.label(self.rich_bold("СЦЕНАРИЙ", 10.5, TEXT_DIM));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for sc in Scenario::ALL {
-                    let active = self.game.scenario == sc;
-                    let btn = egui::Button::new(
-                        RichText::new(sc.label())
-                            .size(11.5)
-                            .color(if active {
-                                Color32::from_rgb(20, 24, 30)
-                            } else {
-                                TEXT
-                            })
-                            .family(self.bold_fam.clone()),
-                    )
-                    .fill(if active {
-                        ACCENT
-                    } else {
-                        Color32::from_rgb(22, 36, 56)
-                    })
-                    .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                    .corner_radius(5.0)
-                    .min_size(vec2(44.0, 0.0));
-                    if ui
-                        .add(btn)
-                        .on_hover_text(format!(
-                            "{} · {}",
-                            sc.title(),
-                            if sc == Scenario::Europe1939 {
-                                "1 сентября 1939, Европа уже в войне"
-                            } else {
-                                "современная Европа без войн"
-                            }
-                        ))
-                        .clicked()
-                    {
-                        self.switch_scenario(sc);
-                    }
-                }
-            });
-        });
-        ui.add_space(2.0);
         ui.horizontal(|ui| {
             let ai_label = if compact {
                 "ИИ-войны"
@@ -2008,7 +1959,7 @@ impl App {
             "«Война» / «Мир» — кликните по области первой страны, затем второй.",
             "Фронты идут по границам, а морские десанты высаживаются с кораблей.",
             "«Новая страна» — провозгласить независимость области.",
-            "Идеологию страны можно сменить в её панели справа; сами страны тоже меняют её со временем.",
+            "Идеологию страны можно сменить в её панели справа; сами страны меняют её крайне редко.",
             "Колесо — масштаб (приблизьте карту до рельефа: станут видны поля, горы, холмы и овраги); перетаскивание, ПКМ или СКМ — сдвиг карты.",
             "Во время войны приблизьте карту к рельефу — на фронтах появятся точки солдат: атакующие бегут в чужую область, пока не перебьют её защитников и не захватят её.",
             "Пробел — пуск / пауза, M — главное меню, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
