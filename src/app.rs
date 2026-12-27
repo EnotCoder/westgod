@@ -773,7 +773,7 @@ impl App {
                         .color(ACCENT2),
                 );
                 ui.add_space(2.0);
-                ui.label(self.rich_bold("БОГ ЕВРОПЫ", 68.0 * k, ACCENT));
+                ui.label(self.rich_bold("West God", 68.0 * k, ACCENT));
                 ui.add_space(2.0);
                 ui.label(
                     RichText::new(
@@ -1090,7 +1090,7 @@ impl App {
             let title = ui
                 .add(
                     egui::Label::new(
-                        RichText::new("БОГ ЕВРОПЫ")
+                        RichText::new("West God")
                             .size(18.0)
                             .color(ACCENT)
                             .family(self.bold_fam.clone()),
