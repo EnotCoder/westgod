@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::f32::consts::TAU;
 
 use serde::Deserialize;
 
@@ -17,6 +18,16 @@ const IDEOLOGY_CHANGE_CHANCE: f32 = 0.0011;
 const IDEOLOGY_MIN_STABLE_DAYS: u32 = 60;
 const IDEOLOGY_WAR_CHANCE_MULT: f32 = 2.5;
 const IDEOLOGY_LOW_ARMY_MULT: f32 = 1.4;
+
+/// Foot soldiers are drawn as small dots when the map is zoomed in to the
+/// terrain relief. Each active land front sends a small attacking squad from
+/// its staging region toward an enemy region, where the regional garrison
+/// defends until the last soldier falls and the region is occupied.
+pub const SOLDIER_MIN_ZOOM: f32 = 2.0;
+const ATTACKER_SQUAD_SIZE: usize = 7;
+const SOLDIER_TRAVEL_DAYS: f32 = 5.0;
+const SOLDIER_MIN_SPEED: f32 = 0.0045;
+const SOLDIER_MAX_SPEED: f32 = 0.045;
 
 /// Playable historical setup. Both scenarios share the same region geometry,
 /// but have different countries, borders, starting dates and opening wars.
@@ -460,6 +471,41 @@ pub struct Ship {
     pub speed: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SoldierSide {
+    Attacker,
+    Defender,
+}
+
+/// One dot on the map. Attackers run from their staging region into the
+/// contested enemy region; defenders hold positions inside that region.
+/// Old and new positions allow smooth per-frame interpolation between the
+/// discrete simulation days without touching the game logic.
+#[derive(Clone, Debug)]
+pub struct Soldier {
+    pub owner: usize,
+    pub enemy: usize,
+    pub war: (usize, usize),
+    pub region: usize,
+    pub from: usize,
+    pub side: SoldierSide,
+    pub slot: u8,
+    pub pos: [f32; 2],
+    pub prev_pos: [f32; 2],
+    pub goal: [f32; 2],
+    pub speed: f32,
+    pub spawn_day: u32,
+}
+
+#[derive(Clone, Copy)]
+struct ActiveFront {
+    key: (usize, usize),
+    attacker: usize,
+    defender: usize,
+    from: usize,
+    target: usize,
+}
+
 pub struct War {
     pub a: usize,
     pub b: usize,
@@ -509,6 +555,38 @@ fn label_dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
     dx * dx + dy * dy
 }
 
+fn hash_u32(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7FEB_352D);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846C_A68B);
+    x ^ (x >> 16)
+}
+
+fn hash01(seed: u32) -> f32 {
+    (hash_u32(seed) >> 8) as f32 * (1.0 / 16_777_216.0)
+}
+
+/// A deterministic, small offset from a region's label, kept inside the
+/// region polygon so soldiers never spawn or fight in the sea.
+fn region_offset(data: &MapData, rid: usize, seed: u32, scale: f32) -> [f32; 2] {
+    let r = &data.regions[rid];
+    let b = r.bbox;
+    let w = (b[2] - b[0]).max(0.002);
+    let h = (b[3] - b[1]).max(0.002);
+    let angle = hash01(seed) * TAU;
+    let radius = scale * (0.25 + 0.75 * hash01(seed ^ 0xA511_E9B3));
+    let p = [
+        r.label[0] + angle.cos() * w * radius,
+        r.label[1] + angle.sin() * h * radius,
+    ];
+    if region_at(data, p[0], p[1]) == Some(rid) {
+        p
+    } else {
+        r.label
+    }
+}
+
 pub struct Game {
     pub scenario: Scenario,
     pub data: MapData,
@@ -529,6 +607,7 @@ pub struct Game {
     /// Regions whose ownership changed since the last texture update.
     pub dirty_regions: Vec<usize>,
     pub ships: Vec<Ship>,
+    pub soldiers: Vec<Soldier>,
     pub last_ai_war_day: u32,
 }
 
@@ -616,6 +695,7 @@ impl Game {
             pending_captures: Vec::new(),
             dirty_regions: Vec::new(),
             ships: Vec::new(),
+            soldiers: Vec::new(),
             last_ai_war_day: 0,
         };
         for cid in 0..n {
@@ -658,6 +738,7 @@ impl Game {
             }
         }
         game.update_ships();
+        game.sync_soldiers();
         game
     }
 
@@ -867,6 +948,7 @@ impl Game {
             EventKind::Peace,
             format!("Мир: {} и {} сложили оружие", na, nb),
         );
+        self.sync_soldiers();
         true
     }
 
@@ -988,6 +1070,7 @@ impl Game {
                 format!("{} получает область {}", target_name, region_name),
             ),
         }
+        self.sync_soldiers();
         true
     }
 
@@ -1047,6 +1130,7 @@ impl Game {
                 name, region_name
             ),
         );
+        self.sync_soldiers();
         Some(cid)
     }
 
@@ -1306,6 +1390,8 @@ impl Game {
         self.countries[def].army = (def_army - def_loss).max(0.0);
 
         if front.progress < 1.0 {
+            let keep = self.defender_keep_count(target, front.progress);
+            self.cull_region_defenders(target, def, keep);
             return false;
         }
 
@@ -1315,10 +1401,17 @@ impl Game {
         let cost = self.capture_cost(target, naval);
         if self.countries[att].army + 1e-9 < cost {
             // Not enough troops to garrison the region yet: hold the front
-            // just short of completion while reinforcements arrive.
+            // just short of completion while reinforcements arrive. One
+            // stubborn defender of the region stays alive at this stage.
             front.progress = 0.98;
+            let keep = self.defender_keep_count(target, front.progress);
+            self.cull_region_defenders(target, def, keep);
             return false;
         }
+
+        // The last regional defenders fall before the region changes hands.
+        self.cull_region_defenders(target, def, 0);
+
         self.countries[att].army = (self.countries[att].army - cost).max(0.0);
 
         let att_name = self.countries[att].name.clone();
@@ -1546,6 +1639,177 @@ impl Game {
         }
     }
 
+    // -----------------------------------------------------------------
+    // Soldier dots
+    // -----------------------------------------------------------------
+
+    fn defender_count_for(&self, rid: usize) -> usize {
+        let defense = self.region_defense(rid);
+        (4.0 + defense * 0.30).round().clamp(4.0, 9.0) as usize
+    }
+
+    /// How many regional defenders survive at a given occupation progress.
+    /// Even at 0.98 one defender holds out; the region is captured together
+    /// with the death of the last one.
+    fn defender_keep_count(&self, rid: usize, progress: f32) -> usize {
+        let total = self.defender_count_for(rid);
+        if progress >= 1.0 {
+            0
+        } else {
+            let p = progress.clamp(0.0, 1.0);
+            (((1.0 - p) * total as f32).ceil() as usize).clamp(1, total)
+        }
+    }
+
+    fn cull_region_defenders(&mut self, region: usize, defender: usize, keep: usize) {
+        self.soldiers.retain(|s| {
+            !(s.side == SoldierSide::Defender
+                && s.owner == defender
+                && s.region == region
+                && s.slot as usize >= keep)
+        });
+    }
+
+    fn active_land_fronts(&self) -> Vec<ActiveFront> {
+        self.wars
+            .iter()
+            .filter_map(|(&key, war)| {
+                let front = war.front.as_ref()?;
+                if front.kind != FrontKind::Land {
+                    return None;
+                }
+                if self.owner.get(front.from).copied().flatten() != Some(front.attacker)
+                    || self.owner.get(front.target).copied().flatten() != Some(front.defender)
+                {
+                    return None;
+                }
+                Some(ActiveFront {
+                    key,
+                    attacker: front.attacker,
+                    defender: front.defender,
+                    from: front.from,
+                    target: front.target,
+                })
+            })
+            .collect()
+    }
+
+    fn spawn_attackers(&mut self, f: &ActiveFront) {
+        for slot in 0..ATTACKER_SQUAD_SIZE {
+            let seed = (f.key.0 as u32).wrapping_mul(0x9E37_79B1)
+                ^ (f.key.1 as u32).wrapping_mul(0x85EB_CA6B)
+                ^ (f.target as u32).wrapping_mul(0xC2B2_AE35)
+                ^ (f.from as u32).wrapping_mul(0x27D4_EB2F)
+                ^ (slot as u32).wrapping_mul(0x1656_67B1)
+                ^ 0x1F83_D9AB;
+            let start = region_offset(&self.data, f.from, seed, 0.20);
+            let goal = region_offset(&self.data, f.target, seed ^ 0x6C8E_9CF5, 0.25);
+            let dx = goal[0] - start[0];
+            let dy = goal[1] - start[1];
+            let distance = (dx * dx + dy * dy).sqrt();
+            let speed =
+                (distance / SOLDIER_TRAVEL_DAYS).clamp(SOLDIER_MIN_SPEED, SOLDIER_MAX_SPEED);
+            self.soldiers.push(Soldier {
+                owner: f.attacker,
+                enemy: f.defender,
+                war: f.key,
+                region: f.target,
+                from: f.from,
+                side: SoldierSide::Attacker,
+                slot: slot as u8,
+                pos: start,
+                prev_pos: start,
+                goal,
+                speed,
+                spawn_day: self.day,
+            });
+        }
+    }
+
+    fn spawn_defenders(&mut self, f: &ActiveFront) {
+        let count = self.defender_count_for(f.target);
+        for slot in 0..count {
+            let seed = (f.target as u32).wrapping_mul(0x9E37_79B1)
+                ^ (f.defender as u32).wrapping_mul(0x85EB_CA6B)
+                ^ (slot as u32).wrapping_mul(0xC2B2_AE35)
+                ^ 0x51ED_270B;
+            let pos = region_offset(&self.data, f.target, seed, 0.30);
+            self.soldiers.push(Soldier {
+                owner: f.defender,
+                enemy: f.attacker,
+                war: f.key,
+                region: f.target,
+                from: f.from,
+                side: SoldierSide::Defender,
+                slot: slot as u8,
+                pos,
+                prev_pos: pos,
+                goal: pos,
+                speed: 0.0,
+                spawn_day: self.day,
+            });
+        }
+    }
+
+    /// Match soldier squads to active land fronts. Obsolete squads disappear
+    /// immediately when a front is captured, replaced or a peace is signed.
+    fn sync_soldiers(&mut self) {
+        let fronts = self.active_land_fronts();
+        self.soldiers.retain(|s| match s.side {
+            SoldierSide::Attacker => fronts.iter().any(|f| {
+                f.key == s.war
+                    && f.attacker == s.owner
+                    && f.defender == s.enemy
+                    && f.target == s.region
+                    && f.from == s.from
+            }),
+            SoldierSide::Defender => fronts
+                .iter()
+                .any(|f| f.defender == s.owner && f.target == s.region),
+        });
+
+        for f in &fronts {
+            let has_attackers = self.soldiers.iter().any(|s| {
+                s.side == SoldierSide::Attacker
+                    && s.war == f.key
+                    && s.owner == f.attacker
+                    && s.enemy == f.defender
+                    && s.region == f.target
+                    && s.from == f.from
+            });
+            if !has_attackers {
+                self.spawn_attackers(f);
+            }
+        }
+        for f in &fronts {
+            let has_defenders = self.soldiers.iter().any(|s| {
+                s.side == SoldierSide::Defender && s.owner == f.defender && s.region == f.target
+            });
+            if !has_defenders {
+                self.spawn_defenders(f);
+            }
+        }
+    }
+
+    /// Advance the visual soldier squads by one simulation day.
+    fn update_soldiers(&mut self) {
+        self.sync_soldiers();
+        let day = self.day;
+        for s in &mut self.soldiers {
+            s.prev_pos = s.pos;
+            if s.side == SoldierSide::Attacker && s.spawn_day < day {
+                let dx = s.goal[0] - s.pos[0];
+                let dy = s.goal[1] - s.pos[1];
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist > 1e-6 {
+                    let step = s.speed.min(dist);
+                    s.pos[0] += dx / dist * step;
+                    s.pos[1] += dy / dist * step;
+                }
+            }
+        }
+    }
+
     /// Data for the renderer: each active front paints a growing slice of its
     /// target region in the attacker's colour.
     pub fn front_views(&self) -> Vec<FrontView> {
@@ -1600,6 +1864,7 @@ impl Game {
 
         self.consider_peace();
         self.update_ships();
+        self.update_soldiers();
     }
 }
 
@@ -2166,5 +2431,169 @@ mod tests {
             }
         }
         assert!(ended, "a lopsided war should still reach a conclusion");
+    }
+
+    fn defenders_in_region(g: &Game, region: usize, defender: usize) -> usize {
+        g.soldiers
+            .iter()
+            .filter(|s| {
+                s.side == SoldierSide::Defender && s.region == region && s.owner == defender
+            })
+            .count()
+    }
+
+    #[test]
+    fn war_spawns_soldiers_that_run_into_enemy_territory() {
+        let mut g = Game::new(999);
+        let de = country_id(&g, "DE");
+        let fr = country_id(&g, "FR");
+        assert!(g.soldiers.is_empty(), "peace has no soldiers on the map");
+        assert!(g.declare_war(de, fr));
+        assert!(
+            g.soldiers.is_empty(),
+            "soldiers appear once a front is active"
+        );
+
+        g.tick_day();
+        let attackers: Vec<Soldier> = g
+            .soldiers
+            .iter()
+            .filter(|s| s.side == SoldierSide::Attacker)
+            .cloned()
+            .collect();
+        let defenders: Vec<Soldier> = g
+            .soldiers
+            .iter()
+            .filter(|s| s.side == SoldierSide::Defender)
+            .cloned()
+            .collect();
+        assert_eq!(attackers.len(), ATTACKER_SQUAD_SIZE);
+        assert!(defenders.len() >= 4, "each region has a defending squad");
+        let target = attackers[0].region;
+        let target_label = g.data.regions[target].label;
+        assert!(defenders.iter().all(|s| s.region == target));
+        assert!(attackers.iter().all(|s| s.region == target));
+
+        let before: Vec<(u8, [f32; 2])> = attackers.iter().map(|s| (s.slot, s.pos)).collect();
+        g.tick_day();
+        for &(slot, old_pos) in &before {
+            let Some(now) = g
+                .soldiers
+                .iter()
+                .find(|s| s.side == SoldierSide::Attacker && s.slot == slot && s.region == target)
+            else {
+                continue;
+            };
+            assert_ne!(old_pos, now.pos, "attackers should move every day");
+            let old_d = label_dist2(old_pos, target_label).sqrt();
+            let new_d = label_dist2(now.pos, target_label).sqrt();
+            assert!(
+                new_d < old_d + 1e-6,
+                "attackers should run toward the enemy region"
+            );
+        }
+
+        let mut entered_enemy_region = false;
+        for _ in 0..40 {
+            if g.soldiers.iter().any(|s| {
+                s.side == SoldierSide::Attacker
+                    && region_at(&g.data, s.pos[0], s.pos[1]) == Some(s.region)
+            }) {
+                entered_enemy_region = true;
+                break;
+            }
+            g.tick_day();
+        }
+        assert!(
+            entered_enemy_region,
+            "attackers should cross into the enemy region"
+        );
+    }
+
+    #[test]
+    fn killing_region_defenders_leads_to_capture() {
+        let mut g = Game::new(999);
+        let de = country_id(&g, "DE");
+        let fr = country_id(&g, "FR");
+        assert!(g.declare_war(de, fr));
+        g.tick_day();
+        let key = (de.min(fr), de.max(fr));
+        let front0 = g.wars[&key]
+            .front
+            .clone()
+            .expect("front should exist after a day");
+        let attacker = front0.attacker;
+        let defender = front0.defender;
+        let target = front0.target;
+
+        let initial = defenders_in_region(&g, target, defender);
+        assert!(initial >= 4, "the target region must have defenders");
+
+        // Halfway through the offensive some, but not all, defenders are dead.
+        let keep = g.defender_keep_count(target, 0.5);
+        assert!(keep >= 1 && keep < initial);
+        g.cull_region_defenders(target, defender, keep);
+        assert_eq!(defenders_in_region(&g, target, defender), keep);
+        assert_eq!(
+            g.owner[target],
+            Some(defender),
+            "killing only part of the garrison must not capture the region"
+        );
+
+        // Once the offensive completes, the last defenders die and only then
+        // does the region change hands.
+        g.grant_army(attacker, 5000.0 - g.countries[attacker].army);
+        let mut front = front0;
+        front.progress = 1.6;
+        let mut war = War {
+            a: key.0,
+            b: key.1,
+            front: None,
+            start_day: g.day,
+            last_capture_day: g.day,
+            focus: None,
+            stalled_days: 0,
+            front_stall_days: 0,
+        };
+        assert!(g.resolve_front(&mut front, &mut war));
+        assert_eq!(g.owner[target], Some(attacker));
+        assert_eq!(defenders_in_region(&g, target, defender), 0);
+        assert!(g.pending_captures.iter().any(|&(rid, _)| rid == target));
+    }
+
+    #[test]
+    fn peace_removes_soldier_dots() {
+        let mut g = Game::new(999);
+        let de = country_id(&g, "DE");
+        let fr = country_id(&g, "FR");
+        assert!(g.declare_war(de, fr));
+        g.tick_day();
+        assert!(!g.soldiers.is_empty());
+        assert!(g.make_peace(de, fr));
+        assert!(
+            g.soldiers.is_empty(),
+            "soldiers should leave the map when peace is signed"
+        );
+    }
+
+    #[test]
+    fn scenario_1939_starts_with_soldiers_on_its_land_fronts() {
+        let g = Game::new_scenario(42, Scenario::Europe1939);
+        let attackers = g
+            .soldiers
+            .iter()
+            .filter(|s| s.side == SoldierSide::Attacker)
+            .count();
+        let defenders = g
+            .soldiers
+            .iter()
+            .filter(|s| s.side == SoldierSide::Defender)
+            .count();
+        assert!(
+            attackers >= ATTACKER_SQUAD_SIZE,
+            "opening land wars should already have attacking dots while paused"
+        );
+        assert!(defenders >= 4);
+        assert!(g.soldiers.iter().all(|s| s.owner < g.countries.len()));
     }
 }

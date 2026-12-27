@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 
 use crate::data::{MapData, RegionDef, parse_hex, region_at};
-use crate::game::{EventKind, Game, Ideology, Scenario};
+use crate::game::{Country, EventKind, Game, Ideology, Scenario, Soldier, SoldierSide};
 use crate::render::MapRenderer;
 use crate::terrain::Terrain;
 
@@ -146,6 +146,79 @@ pub struct App {
 }
 
 const SPEEDS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];
+const SOLDIER_REVEAL_END: f32 = 2.45;
+
+/// Soldier dots belong to the terrain layer: they stay hidden at the wide
+/// political-map zoom and fade in only once the relief is visible.
+fn soldier_reveal(zoom: f32) -> f32 {
+    if zoom < crate::game::SOLDIER_MIN_ZOOM {
+        return 0.0;
+    }
+    let t = ((zoom - crate::game::SOLDIER_MIN_ZOOM)
+        / (SOLDIER_REVEAL_END - crate::game::SOLDIER_MIN_ZOOM))
+        .clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Interpolated world position between the previous and current simulation
+/// day. This keeps the dots running smoothly at 60 FPS on a fixed day step.
+fn soldier_position(s: &Soldier, day_fraction: f32) -> [f32; 2] {
+    let t = day_fraction.clamp(0.0, 1.0);
+    [
+        s.prev_pos[0] + (s.pos[0] - s.prev_pos[0]) * t,
+        s.prev_pos[1] + (s.pos[1] - s.prev_pos[1]) * t,
+    ]
+}
+
+/// Paint the animated soldier dots in world space. `day_fraction` is the
+/// progress toward the next simulation day, used to interpolate between the
+/// previous and current positions at full frame rate.
+fn paint_soldiers(
+    painter: &egui::Painter,
+    xf: &Xf,
+    soldiers: &[Soldier],
+    countries: &[Country],
+    clip: Rect,
+    zoom: f32,
+    day_fraction: f32,
+) {
+    let fade = soldier_reveal(zoom);
+    if fade <= 0.0 || soldiers.is_empty() {
+        return;
+    }
+    let base_r = 2.35 + 0.30 * (zoom - crate::game::SOLDIER_MIN_ZOOM).clamp(0.0, 6.0);
+    // Defenders first, attackers on top: the advancing dots stay readable
+    // while they push into the enemy garrison.
+    for side in [SoldierSide::Defender, SoldierSide::Attacker] {
+        for s in soldiers.iter().filter(|s| s.side == side) {
+            let sp = xf.world_to_screen(soldier_position(s, day_fraction));
+            let margin = base_r + 5.0;
+            if sp.x < clip.left() - margin
+                || sp.x > clip.right() + margin
+                || sp.y < clip.top() - margin
+                || sp.y > clip.bottom() + margin
+            {
+                continue;
+            }
+            let [r, g, b] = countries
+                .get(s.owner)
+                .map(|c| c.color)
+                .unwrap_or([235, 240, 248]);
+            let shadow = Color32::from_rgba_unmultiplied(2, 6, 12, (120.0 * fade) as u8);
+            let outline = Color32::from_rgba_unmultiplied(7, 13, 22, (238.0 * fade) as u8);
+            let fill = Color32::from_rgba_unmultiplied(r, g, b, (255.0 * fade) as u8);
+            let highlight = Color32::from_rgba_unmultiplied(255, 255, 255, (110.0 * fade) as u8);
+            painter.circle_filled(sp + vec2(0.9, 1.3), base_r + 1.0, shadow);
+            painter.circle_filled(sp, base_r + 1.15, outline);
+            painter.circle_filled(sp, base_r, fill);
+            painter.circle_filled(
+                sp + vec2(-base_r * 0.30, -base_r * 0.32),
+                (base_r * 0.36).max(0.6),
+                highlight,
+            );
+        }
+    }
+}
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -1508,7 +1581,8 @@ impl App {
             "Фронты идут по границам, а морские десанты высаживаются с кораблей.",
             "«Новая страна» — провозгласить независимость области.",
             "Идеологию страны можно сменить в её панели справа; сами страны тоже меняют её со временем.",
-            "Колесо — масштаб (приблизьте карту до рельефа, полей, гор, холмов и оврагов); перетаскивание, ПКМ или СКМ — сдвиг карты.",
+            "Колесо — масштаб (приблизьте карту до рельефа: станут видны поля, горы, холмы и овраги); перетаскивание, ПКМ или СКМ — сдвиг карты.",
+            "Во время войны приблизьте карту к рельефу — на фронтах появятся точки солдат: атакующие бегут в чужую область, пока не перебьют её защитников и не захватят её.",
             "Пробел — пауза, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
         ] {
             ui.label(
@@ -1901,6 +1975,15 @@ impl App {
         if let Some(tex) = &self.coast_tex {
             painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
+        paint_soldiers(
+            &painter,
+            &xf,
+            &self.game.soldiers,
+            &self.game.countries,
+            rect,
+            self.view_zoom,
+            self.accum,
+        );
 
         // Hover detection.
         let hovering_drag_pan = self.drag.as_ref().map_or(false, |d| d.moved && !d.painting);
@@ -2561,3 +2644,117 @@ pub fn color_from_hex(s: &str) -> Color32 {
 /// Unused trait import guard (keeps MapData referenced in signatures).
 #[allow(dead_code)]
 fn _map_data_type_guard(_d: &MapData) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Context, LayerId, RawInput};
+
+    fn sample_country(color: [u8; 3]) -> Country {
+        Country {
+            name: "Тест".to_string(),
+            color,
+            army: 100.0,
+            capital: None,
+            capital_name: String::new(),
+            capital_pos: None,
+            alive: true,
+            ideology: Ideology::Democracy,
+            ideology_since: 0,
+        }
+    }
+
+    fn sample_soldier(owner: usize, side: SoldierSide, pos: [f32; 2]) -> Soldier {
+        Soldier {
+            owner,
+            enemy: 1,
+            war: (0, 1),
+            region: 0,
+            from: 0,
+            side,
+            slot: 0,
+            pos,
+            prev_pos: pos,
+            goal: pos,
+            speed: 0.006,
+            spawn_day: 0,
+        }
+    }
+
+    fn painted_soldier_shapes(
+        zoom: f32,
+        soldiers: &[Soldier],
+        countries: &[Country],
+        day_fraction: f32,
+    ) -> usize {
+        let ctx = Context::default();
+        let mut raw = RawInput::default();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 820.0));
+        raw.screen_rect = Some(screen);
+        let xf = Xf {
+            origin: pos2(0.0, 0.0),
+            scale: 1600.0,
+        };
+        let out = ctx.run(raw, |ctx| {
+            let painter = ctx.layer_painter(LayerId::background());
+            paint_soldiers(
+                &painter,
+                &xf,
+                soldiers,
+                countries,
+                screen,
+                zoom,
+                day_fraction,
+            );
+        });
+        out.shapes.len()
+    }
+
+    #[test]
+    fn soldiers_render_only_at_terrain_zoom_and_are_viewport_culled() {
+        let countries = vec![sample_country([210, 120, 90])];
+        let soldiers = vec![
+            sample_soldier(0, SoldierSide::Defender, [0.50, 0.40]),
+            sample_soldier(0, SoldierSide::Attacker, [0.55, 0.42]),
+        ];
+        assert_eq!(soldier_reveal(1.0), 0.0);
+        assert_eq!(
+            painted_soldier_shapes(1.0, &soldiers, &countries, 0.0),
+            0,
+            "soldiers must stay hidden on the wide political map"
+        );
+        assert_eq!(
+            painted_soldier_shapes(1.99, &soldiers, &countries, 0.0),
+            0,
+            "soldiers must stay hidden until the terrain relief zoom"
+        );
+        let visible = painted_soldier_shapes(2.3, &soldiers, &countries, 0.0);
+        assert!(visible >= 2, "soldier dots should be painted: {visible}");
+        assert!(soldier_reveal(2.3) > 0.0 && soldier_reveal(2.3) < 1.0);
+        assert_eq!(soldier_reveal(SOLDIER_REVEAL_END), 1.0);
+
+        let offscreen = vec![sample_soldier(0, SoldierSide::Attacker, [3.0, 3.0])];
+        assert_eq!(
+            painted_soldier_shapes(2.3, &offscreen, &countries, 0.0),
+            0,
+            "soldiers outside the viewport must be culled"
+        );
+        assert_eq!(painted_soldier_shapes(8.0, &offscreen, &countries, 0.0), 0);
+    }
+
+    #[test]
+    fn soldier_positions_interpolate_between_simulation_days() {
+        let mut s = sample_soldier(0, SoldierSide::Attacker, [0.0, 0.0]);
+        s.prev_pos = [0.10, 0.20];
+        s.pos = [0.30, 0.40];
+        let a = soldier_position(&s, 0.0);
+        let b = soldier_position(&s, 0.5);
+        let c = soldier_position(&s, 1.0);
+        assert!((a[0] - 0.10).abs() < 1e-6 && (a[1] - 0.20).abs() < 1e-6);
+        assert!((b[0] - 0.20).abs() < 1e-6 && (b[1] - 0.30).abs() < 1e-6);
+        assert!((c[0] - 0.30).abs() < 1e-6 && (c[1] - 0.40).abs() < 1e-6);
+        // Clamping keeps dots stable if a frame arrives with a stale fraction.
+        assert_eq!(soldier_position(&s, -1.0), a);
+        assert_eq!(soldier_position(&s, 2.0), c);
+    }
+}
