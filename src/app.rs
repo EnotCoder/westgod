@@ -60,6 +60,14 @@ impl Tool {
     }
 }
 
+/// Top-level screens before the map becomes interactive.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    MainMenu,
+    EraSelect,
+    Playing,
+}
+
 #[derive(Clone, Copy)]
 struct Flash {
     region: usize,
@@ -143,6 +151,10 @@ pub struct App {
     bold_fam: FontFamily,
     rename_buf: String,
     rename_for: Option<usize>,
+
+    screen: Screen,
+    game_started: bool,
+    menu_was_paused: bool,
 }
 
 const SPEEDS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];
@@ -218,6 +230,184 @@ fn paint_soldiers(
             );
         }
     }
+}
+
+fn menu_button(
+    ui: &mut egui::Ui,
+    text: &str,
+    width: f32,
+    height: f32,
+    primary: bool,
+    bold_fam: &FontFamily,
+) -> egui::Response {
+    let (fill, stroke_col, text_col) = if primary {
+        (
+            ACCENT,
+            Color32::from_rgb(255, 232, 170),
+            Color32::from_rgb(18, 22, 30),
+        )
+    } else {
+        (Color32::from_rgb(18, 31, 50), BORDER, TEXT)
+    };
+    let btn = egui::Button::new(
+        RichText::new(text)
+            .size(if primary { 17.0 } else { 14.5 })
+            .color(text_col)
+            .family(bold_fam.clone()),
+    )
+    .fill(fill)
+    .stroke(Stroke::new(1.3_f32, stroke_col))
+    .corner_radius(10.0)
+    .min_size(vec2(width, height));
+    ui.add(btn).on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// One selectable era card on the scenario screen. The whole card is the
+/// button, with a large year, summary and a highlighted call to action.
+fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &FontFamily) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    let hovered = resp.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let p = ui.painter();
+    let accent = scenario.accent();
+    let accent_col = Color32::from_rgb(accent[0], accent[1], accent[2]);
+
+    p.rect_filled(
+        rect.translate(vec2(0.0, 7.0)),
+        16.0,
+        Color32::from_rgba_unmultiplied(0, 0, 0, 100),
+    );
+    p.rect_filled(
+        rect,
+        16.0,
+        if hovered {
+            Color32::from_rgb(19, 35, 57)
+        } else {
+            Color32::from_rgb(12, 23, 39)
+        },
+    );
+    p.rect_stroke(
+        rect,
+        16.0,
+        Stroke::new(
+            if hovered { 2.0_f32 } else { 1.2_f32 },
+            if hovered { accent_col } else { BORDER },
+        ),
+        StrokeKind::Inside,
+    );
+
+    let pad = 22.0;
+    let left = rect.left() + pad;
+    let right = rect.right() - pad;
+
+    // Small era badge in the top-right corner.
+    let badge_galley = p.layout_no_wrap(
+        scenario.badge().to_string(),
+        FontId::new(10.5, bold_fam.clone()),
+        accent_col,
+    );
+    let badge_w = badge_galley.size().x + 18.0;
+    let badge_h = badge_galley.size().y + 8.0;
+    let badge_rect = Rect::from_min_size(
+        pos2(right - badge_w, rect.top() + pad + 4.0),
+        vec2(badge_w, badge_h),
+    );
+    p.rect_filled(
+        badge_rect,
+        10.0,
+        Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 28),
+    );
+    p.rect_stroke(
+        badge_rect,
+        10.0,
+        Stroke::new(
+            1.0_f32,
+            Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 160),
+        ),
+        StrokeKind::Inside,
+    );
+    p.galley(badge_rect.min + vec2(9.0, 4.0), badge_galley, accent_col);
+
+    let year_galley = p.layout_no_wrap(
+        scenario.label().to_string(),
+        FontId::new(46.0, bold_fam.clone()),
+        accent_col,
+    );
+    let mut y = rect.top() + pad;
+    let year_h = year_galley.size().y;
+    p.galley(pos2(left, y), year_galley, accent_col);
+    y += year_h + 2.0;
+
+    let title_galley = p.layout_no_wrap(
+        scenario.title().to_string(),
+        FontId::new(20.0, bold_fam.clone()),
+        TEXT,
+    );
+    let title_h = title_galley.size().y;
+    p.galley(pos2(left, y), title_galley, TEXT);
+    y += title_h + 2.0;
+
+    let date_galley = p.layout_no_wrap(
+        scenario.date_label().to_string(),
+        FontId::proportional(12.5),
+        TEXT_DIM,
+    );
+    let date_h = date_galley.size().y;
+    p.galley(pos2(left, y), date_galley, TEXT_DIM);
+    y += date_h + 12.0;
+
+    p.line_segment(
+        [pos2(left, y), pos2(right, y)],
+        Stroke::new(1.0_f32, BORDER),
+    );
+    y += 13.0;
+
+    let desc_col = Color32::from_rgb(198, 212, 228);
+    let desc_galley = p.layout(
+        scenario.description().to_string(),
+        FontId::proportional(13.0),
+        desc_col,
+        w - 2.0 * pad,
+    );
+    p.galley(pos2(left, y), desc_galley, desc_col);
+
+    let btn_rect = Rect::from_min_size(
+        pos2(left, rect.bottom() - pad - 42.0),
+        vec2(right - left, 42.0),
+    );
+    let (btn_fill, btn_text) = if hovered {
+        (accent_col, Color32::from_rgb(14, 20, 28))
+    } else {
+        (Color32::from_rgb(22, 39, 63), accent_col)
+    };
+    p.rect_filled(btn_rect, 9.0, btn_fill);
+    p.rect_stroke(
+        btn_rect,
+        9.0,
+        Stroke::new(
+            1.1_f32,
+            Color32::from_rgba_unmultiplied(
+                accent[0],
+                accent[1],
+                accent[2],
+                if hovered { 255 } else { 175 },
+            ),
+        ),
+        StrokeKind::Inside,
+    );
+    p.text(
+        btn_rect.center(),
+        Align2::CENTER_CENTER,
+        "Начать игру  >",
+        FontId::new(14.5, bold_fam.clone()),
+        btn_text,
+    );
+
+    let clicked = resp.clicked();
+    resp.on_hover_text(format!("Начать игру: {}", scenario.title()));
+    clicked
 }
 
 impl App {
@@ -358,6 +548,9 @@ impl App {
             bold_fam,
             rename_buf: String::new(),
             rename_for: None,
+            screen: Screen::MainMenu,
+            game_started: false,
+            menu_was_paused: true,
         }
     }
 
@@ -472,11 +665,7 @@ impl App {
         self.view_pan = Vec2::ZERO;
     }
 
-    fn switch_scenario(&mut self, scenario: Scenario) {
-        if self.game.scenario == scenario {
-            return;
-        }
-        self.game.switch_scenario(scenario);
+    fn reset_play_session(&mut self) {
         self.paused = true;
         self.accum = 0.0;
         self.selected_region = None;
@@ -494,6 +683,218 @@ impl App {
         self.view_pan = Vec2::ZERO;
         self.rendered_version = 0;
         self.rendered_front_key = 0;
+    }
+
+    fn switch_scenario(&mut self, scenario: Scenario) {
+        if self.game.scenario == scenario {
+            return;
+        }
+        self.game.switch_scenario(scenario);
+        self.reset_play_session();
+    }
+
+    /// Start a fresh game of the chosen era from the era-select screen.
+    fn start_new_game(&mut self, scenario: Scenario) {
+        if self.game.scenario == scenario {
+            self.game.reset();
+        } else {
+            self.game.switch_scenario(scenario);
+        }
+        self.reset_play_session();
+        self.map_only = false;
+        self.game_started = true;
+        self.menu_was_paused = true;
+        self.screen = Screen::Playing;
+    }
+
+    fn continue_game(&mut self) {
+        if self.game_started {
+            self.paused = self.menu_was_paused;
+            self.screen = Screen::Playing;
+        }
+    }
+
+    fn open_main_menu(&mut self) {
+        if self.screen != Screen::Playing {
+            return;
+        }
+        self.menu_was_paused = self.paused;
+        self.paused = true;
+        self.drag = None;
+        self.pending_country = None;
+        self.map_only = false;
+        self.screen = Screen::MainMenu;
+    }
+
+    /// Paint the current map as a dark, full-window backdrop for the menus.
+    fn paint_menu_backdrop(&self, painter: &egui::Painter, rect: Rect, overlay_alpha: u8) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(5, 10, 19));
+        if let Some(tex) = &self.tex {
+            let map_aspect = self.game.data.aspect;
+            let rect_aspect = (rect.width() / rect.height().max(1.0)).max(0.1);
+            let uv = if rect_aspect > map_aspect {
+                let visible = map_aspect / rect_aspect;
+                Rect::from_min_max(
+                    pos2((1.0 - visible) * 0.5, 0.0),
+                    pos2((1.0 + visible) * 0.5, 1.0),
+                )
+            } else {
+                let visible = rect_aspect / map_aspect;
+                Rect::from_min_max(
+                    pos2(0.0, (1.0 - visible) * 0.5),
+                    pos2(1.0, (1.0 + visible) * 0.5),
+                )
+            };
+            painter.image(
+                tex.id(),
+                rect,
+                uv,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 165),
+            );
+        }
+        painter.rect_filled(
+            rect,
+            0.0,
+            Color32::from_rgba_unmultiplied(5, 10, 19, overlay_alpha),
+        );
+    }
+
+    fn show_main_menu(&mut self, ctx: &egui::Context) {
+        let mut want_continue = false;
+        let mut want_play = false;
+        let mut want_quit = false;
+        let frame = egui::Frame::new()
+            .fill(PANEL_BG)
+            .inner_margin(egui::Margin::same(0));
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            let rect = ui.max_rect();
+            let painter = ui.painter_at(rect);
+            self.paint_menu_backdrop(&painter, rect, 180);
+            let k = (rect.width() / 1440.0).clamp(0.72, 1.18);
+            let btn_w = 330.0 * k;
+            let btn_h = 54.0 * k;
+            ui.vertical_centered(|ui| {
+                ui.add_space((rect.height() * 0.16).max(26.0));
+                ui.label(
+                    RichText::new("ИСТОРИЧЕСКАЯ СТРАТЕГИЯ")
+                        .size(12.0 * k)
+                        .color(ACCENT2),
+                );
+                ui.add_space(2.0);
+                ui.label(self.rich_bold("БОГ ЕВРОПЫ", 68.0 * k, ACCENT));
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(
+                        "Перекроите границы, разожгите войны и решите, какой будет Европа",
+                    )
+                    .size(15.0 * k)
+                    .color(TEXT),
+                );
+                ui.add_space(36.0 * k);
+                if self.game_started {
+                    let resp = menu_button(ui, "ПРОДОЛЖИТЬ", btn_w, btn_h, true, &self.bold_fam)
+                        .on_hover_text("Вернуться к текущей партии");
+                    if resp.clicked() {
+                        want_continue = true;
+                    }
+                    ui.add_space(10.0);
+                    let resp = menu_button(
+                        ui,
+                        "ВЫБРАТЬ ЭПОХУ",
+                        btn_w,
+                        btn_h * 0.82,
+                        false,
+                        &self.bold_fam,
+                    )
+                    .on_hover_text("Начать новую партию");
+                    if resp.clicked() {
+                        want_play = true;
+                    }
+                } else {
+                    let resp = menu_button(ui, "ИГРАТЬ", btn_w, btn_h, true, &self.bold_fam)
+                        .on_hover_text("Выбрать эпоху и начать");
+                    if resp.clicked() {
+                        want_play = true;
+                    }
+                }
+                ui.add_space(10.0);
+                let resp = menu_button(ui, "ВЫХОД", btn_w, btn_h * 0.78, false, &self.bold_fam);
+                if resp.clicked() {
+                    want_quit = true;
+                }
+                if !self.game_started {
+                    ui.add_space(26.0 * k);
+                    ui.label(
+                        RichText::new(
+                            "Войны, революции, солдаты и передел границ — всё на одной карте",
+                        )
+                        .size(11.5)
+                        .color(TEXT_DIM),
+                    );
+                }
+            });
+        });
+        if want_quit {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if want_continue {
+            self.continue_game();
+        } else if want_play {
+            self.screen = Screen::EraSelect;
+        }
+    }
+
+    fn show_era_select(&mut self, ctx: &egui::Context) {
+        let mut chosen: Option<Scenario> = None;
+        let mut back = false;
+        let frame = egui::Frame::new()
+            .fill(PANEL_BG)
+            .inner_margin(egui::Margin::same(0));
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            let rect = ui.max_rect();
+            let painter = ui.painter_at(rect);
+            self.paint_menu_backdrop(&painter, rect, 205);
+            let k = (rect.width() / 1440.0).clamp(0.72, 1.18);
+            ui.vertical_centered(|ui| {
+                ui.add_space((rect.height() * 0.075).max(18.0));
+                ui.label(self.rich_bold("ВЫБЕРИТЕ ЭПОХУ", 40.0 * k, TEXT));
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new("Каждая эпоха — своя карта Европы, страны, границы и войны")
+                        .size(14.0 * k)
+                        .color(TEXT_DIM),
+                );
+                ui.add_space(22.0 * k);
+            });
+
+            let gap = 26.0;
+            let side = 34.0;
+            let card_w = ((rect.width() - 2.0 * side - gap) * 0.5).clamp(300.0, 430.0);
+            let card_h = (rect.height() * 0.50).clamp(300.0, 390.0);
+            let total_w = card_w * 2.0 + gap;
+            let left = ((rect.width() - total_w) * 0.5).max(12.0);
+            ui.horizontal(|ui| {
+                ui.add_space(left);
+                if era_card(ui, Scenario::Europe1939, card_w, card_h, &self.bold_fam) {
+                    chosen = Some(Scenario::Europe1939);
+                }
+                ui.add_space(gap);
+                if era_card(ui, Scenario::Modern2022, card_w, card_h, &self.bold_fam) {
+                    chosen = Some(Scenario::Modern2022);
+                }
+            });
+            ui.add_space(18.0);
+            ui.vertical_centered(|ui| {
+                let resp = menu_button(ui, "< НАЗАД", 190.0 * k, 44.0, false, &self.bold_fam);
+                if resp.clicked() {
+                    back = true;
+                }
+            });
+        });
+        if let Some(scenario) = chosen {
+            self.start_new_game(scenario);
+        } else if back || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.screen = Screen::MainMenu;
+        }
     }
 
     fn set_tool(&mut self, tool: Tool) {
@@ -642,12 +1043,13 @@ impl App {
         if ctx.wants_keyboard_input() {
             return;
         }
-        let (space, esc, r, h, k1, k2, k3, k4, k5) = ctx.input(|i| {
+        let (space, esc, r, h, m, k1, k2, k3, k4, k5) = ctx.input(|i| {
             (
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::R),
                 i.key_pressed(Key::H),
+                i.key_pressed(Key::M),
                 i.key_pressed(Key::Num1),
                 i.key_pressed(Key::Num2),
                 i.key_pressed(Key::Num3),
@@ -660,6 +1062,9 @@ impl App {
         }
         if h {
             self.map_only = !self.map_only;
+        }
+        if m {
+            self.open_main_menu();
         }
         if esc {
             self.cancel_action();
@@ -689,7 +1094,30 @@ impl App {
     // ---------------------------------------------------------------------
     fn show_top(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(self.rich_bold("БОГ ЕВРОПЫ", 18.0, ACCENT));
+            let title = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new("БОГ ЕВРОПЫ")
+                            .size(18.0)
+                            .color(ACCENT)
+                            .family(self.bold_fam.clone()),
+                    )
+                    .sense(Sense::click()),
+                )
+                .on_hover_text("Вернуться в главное меню (M)");
+            if title.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                ui.painter().line_segment(
+                    [
+                        pos2(title.rect.left(), title.rect.bottom()),
+                        pos2(title.rect.right(), title.rect.bottom()),
+                    ],
+                    Stroke::new(1.0_f32, ACCENT),
+                );
+            }
+            if title.clicked() {
+                self.open_main_menu();
+            }
             ui.add_space(4.0);
             ui.separator();
             for tool in [
@@ -756,7 +1184,7 @@ impl App {
                     }
                 }
                 let pause_label = if self.paused {
-                    "▶ Пуск"
+                    "> Пуск"
                 } else {
                     "Пауза"
                 };
@@ -1583,7 +2011,7 @@ impl App {
             "Идеологию страны можно сменить в её панели справа; сами страны тоже меняют её со временем.",
             "Колесо — масштаб (приблизьте карту до рельефа: станут видны поля, горы, холмы и овраги); перетаскивание, ПКМ или СКМ — сдвиг карты.",
             "Во время войны приблизьте карту к рельефу — на фронтах появятся точки солдат: атакующие бегут в чужую область, пока не перебьют её защитников и не захватят её.",
-            "Пробел — пауза, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
+            "Пробел — пуск / пауза, M — главное меню, Esc — отмена, R — сбросить вид, 1–5 — инструменты.",
         ] {
             ui.label(
                 RichText::new(format!("• {}", line))
@@ -2573,6 +3001,18 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        match self.screen {
+            Screen::MainMenu => {
+                self.show_main_menu(ctx);
+                return;
+            }
+            Screen::EraSelect => {
+                self.show_era_select(ctx);
+                return;
+            }
+            Screen::Playing => {}
+        }
+
         // Keep selected country in sync with the owner of the selected region.
         if let Some(rid) = self.selected_region {
             if let Some(owner) = self.game.owner.get(rid).copied().flatten() {
@@ -2595,6 +3035,10 @@ impl eframe::App for App {
             egui::TopBottomPanel::top("top_bar")
                 .frame(top_frame)
                 .show(ctx, |ui| self.show_top(ui));
+            if self.screen != Screen::Playing {
+                ctx.request_repaint();
+                return;
+            }
 
             let side_frame = egui::Frame::new()
                 .fill(PANEL_BG)

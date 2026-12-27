@@ -54,6 +54,38 @@ impl Scenario {
         }
     }
 
+    pub fn date_label(self) -> &'static str {
+        match self {
+            Scenario::Modern2022 => "1 января 2022",
+            Scenario::Europe1939 => "1 сентября 1939",
+        }
+    }
+
+    pub fn badge(self) -> &'static str {
+        match self {
+            Scenario::Modern2022 => "МИРНОЕ НАЧАЛО",
+            Scenario::Europe1939 => "ВОЙНА УЖЕ ИДЁТ",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Scenario::Modern2022 => {
+                "Современные государства и границы. Мирное начало — войны начнутся только по вашей воле или с включёнными ИИ-войнами."
+            }
+            Scenario::Europe1939 => {
+                "Германия и СССР уже наступают на Польшу. Перекроите границы воюющей Европы и решите, кто выстоит."
+            }
+        }
+    }
+
+    pub fn accent(self) -> [u8; 3] {
+        match self {
+            Scenario::Modern2022 => [92, 180, 255],
+            Scenario::Europe1939 => [255, 180, 96],
+        }
+    }
+
     pub fn start_date(self) -> (i32, u32, u32) {
         match self {
             Scenario::Modern2022 => (2022, 1, 1),
@@ -2574,6 +2606,17 @@ mod tests {
             g.soldiers.is_empty(),
             "soldiers should leave the map when peace is signed"
         );
+    }
+
+    #[test]
+    fn scenarios_have_era_card_metadata() {
+        for sc in Scenario::ALL {
+            assert!(!sc.title().is_empty());
+            assert!(!sc.date_label().is_empty());
+            assert!(!sc.badge().is_empty());
+            assert!(!sc.description().is_empty());
+            assert_ne!(sc.accent(), [0, 0, 0]);
+        }
     }
 
     #[test]
