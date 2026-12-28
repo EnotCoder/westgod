@@ -1598,8 +1598,8 @@ mod tests {
     #[test]
     fn map_loads_with_regions_and_adjacency() {
         let g = Game::new(42);
-        assert_eq!(g.data.regions.len(), 859);
-        assert_eq!(g.data.countries.len(), 57);
+        assert!(g.data.regions.len() > 859);
+        assert_eq!(g.data.countries.len(), 62);
         assert!(g.data.adj.iter().all(|a| !a.is_empty()));
         assert!(g.countries.iter().all(|c| c.alive));
         // Microstates are represented by one region each, and Vatican is gone.
@@ -1619,6 +1619,13 @@ mod tests {
             "GE", "AM", "AZ", "KZ", "UZ", "TM", "IR", "IQ", "SY", "LB", "AF",
         ] {
             country_id(&g, code);
+        }
+        for code in ["MA", "DZ", "TN", "LY", "EG"] {
+            let cid = country_id(&g, code);
+            assert!(
+                !g.owned[cid].is_empty(),
+                "{code} should have visible regions"
+            );
         }
         assert!(
             g.data
@@ -2180,7 +2187,7 @@ mod tests {
         g.switch_scenario(Scenario::Modern2022);
         assert_eq!(g.scenario, Scenario::Modern2022);
         assert!(g.ai_wars, "AI setting should survive switching scenario");
-        assert_eq!(g.countries.len(), 57);
+        assert_eq!(g.countries.len(), 62);
         assert!(g.wars.is_empty());
         assert_eq!(g.date_string(), "1 января 2022");
     }

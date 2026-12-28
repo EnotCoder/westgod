@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Prepare the Europe map for the game.
+"""Prepare the Europe and North Africa map for the game.
 
 Reads Natural Earth 1:10m admin-1 states/provinces, dissolves them into
 game regions ("oblasts"), projects them with a Lambert conformal conic
 projection and writes a compact assets/europe.json used by the Rust binary.
+Requires numpy and Shapely 2.1 or newer.
 
 Usage:
     python3 tools/prepare_data.py /path/to/ne_10m_admin_1_states_provinces.geojson \
@@ -17,7 +18,7 @@ from collections import defaultdict
 
 import numpy as np
 import shapely
-from shapely.geometry import box, shape, mapping
+from shapely.geometry import Polygon, box, shape, mapping
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
 
@@ -80,6 +81,11 @@ COUNTRIES = {
     "LBN": ("LB", "Ливан"),
     "IRQ": ("IQ", "Ирак"),
     "AFG": ("AF", "Афганистан"),
+    "MAR": ("MA", "Марокко"),
+    "DZA": ("DZ", "Алжир"),
+    "TUN": ("TN", "Тунис"),
+    "LBY": ("LY", "Ливия"),
+    "EGY": ("EG", "Египет"),
 }
 
 # Countries whose admin-1 units are too small/fragmented are grouped into
@@ -148,12 +154,17 @@ CAPITALS = {
     "LB": ("Бейрут", 35.5018, 33.8938),
     "IQ": ("Багдад", 44.3661, 33.3152),
     "AF": ("Кабул", 69.1700, 34.5300),
+    "MA": ("Рабат", -6.8498, 34.0209),
+    "DZ": ("Алжир", 3.0588, 36.7538),
+    "TN": ("Тунис", 10.1815, 36.8065),
+    "LY": ("Триполи", 13.1913, 32.8872),
+    "EG": ("Каир", 31.2357, 30.0444),
 }
 
-# Bounding box of the map (Europe, European Russia up to the Urals,
-# the Caucasus, Middle East and western Central Asia).
+# Bounding box of the map (Europe, North Africa, the Caucasus, the Middle East
+# and western Central Asia).
 LON_MIN, LON_MAX = -25.5, 66.0
-LAT_MIN, LAT_MAX = 33.3, 71.5
+LAT_MIN, LAT_MAX = 26.0, 71.5
 
 # Lambert conformal conic projection parameters.
 LAT1, LAT2, LAT0, LON0 = 40.0, 65.0, 52.0, 12.0
@@ -192,6 +203,11 @@ LABEL_OVERRIDE = {
     "LBN": (35.9, 34.0),
     "IRQ": (43.5, 34.8),
     "AFG": (62.0, 35.0),
+    "MAR": (-7.0, 32.0),
+    "DZA": (2.5, 31.5),
+    "TUN": (9.5, 34.0),
+    "LBY": (18.0, 29.5),
+    "EGY": (29.0, 30.5),
 }
 
 
@@ -369,18 +385,30 @@ def main():
             if j <= i:
                 continue
             adjacent_pairs.add((i, j))
+    for i, code_key in enumerate(region_keys):
+        if any(i in pair for pair in adjacent_pairs):
+            continue
+        code = code_key[0]
+        same_country = [
+            j for j, candidate in enumerate(region_keys)
+            if j != i and candidate[0] == code
+        ]
+        if same_country:
+            j = min(same_country, key=lambda candidate: km_geoms[i].distance(km_geoms[candidate]))
+            adjacent_pairs.add((min(i, j), max(i, j)))
 
     # ---- Project polygons and simplify -----------------------------------
-    # Project all raw points with LCC. Simplify in degrees first, so shapes
-    # keep a consistent level of detail.
+    # Simplify the region coverage as a whole so neighboring regions keep
+    # identical shared edges instead of drifting apart.
+    simplified = shapely.coverage_simplify(
+        [dissolved[k] for k in region_keys],
+        tolerance=0.012,
+    )
+    coverage = simplified
     simplified = []
-    for k in region_keys:
-        geom = dissolved[k]
-        tol = 0.012
-        s = keep_polygons(geom.simplify(tol, preserve_topology=True), 0.0008)
-        if s is None or s.is_empty:
-            s = keep_polygons(geom, 0.0)
-        simplified.append(s)
+    for key, geom in zip(region_keys, coverage):
+        region = keep_polygons(geom, 0.0008)
+        simplified.append(region if region is not None else dissolved[key])
 
     # Projection bounds over all geometry.
     xs, ys = [], []
@@ -613,35 +641,42 @@ def main():
             return out
         return []
 
-    def project_lines(geom, simplify_tol=0.012):
+    def filled_boundary(geom):
+        """Boundary of the exterior rings actually written to the map data."""
+        polys = [geom] if geom.geom_type == "Polygon" else list(geom.geoms)
+        return unary_union([poly.exterior for poly in polys])
+
+    def project_lines(geom):
         lines = []
         for ln in lines_of(geom):
             if ln.length < 1e-4:
                 continue
-            s = ln.simplify(simplify_tol, preserve_topology=False)
-            for part in lines_of(s):
-                coords = list(part.coords)
-                if len(coords) < 2:
-                    continue
-                pts = []
-                for lon, lat in coords:
-                    x, y = proj_fwd(lon, lat)
-                    pts.append([rnd(x), rnd(y)])
-                lines.append(pts)
+            coords = list(ln.coords)
+            if len(coords) < 2:
+                continue
+            pts = []
+            for lon, lat in coords:
+                x, y = proj_fwd(lon, lat)
+                pts.append([rnd(x), rnd(y)])
+            lines.append(pts)
         return lines
 
-    all_land = unary_union([dissolved[k] for k in region_keys])
-    coast_lines = project_lines(all_land.boundary, 0.01)
+    all_land = unary_union([
+        Polygon(poly.exterior.coords)
+        for geom in simplified
+        for poly in ([geom] if geom.geom_type == "Polygon" else geom.geoms)
+    ])
+    coast_lines = project_lines(all_land.boundary)
 
     borders = []
     for i, j in sorted(adjacent_pairs):
         if km_geoms[i].distance(km_geoms[j]) > 3.0:
             continue  # sea crossing only
-        ga, gb = dissolved[region_keys[i]], dissolved[region_keys[j]]
-        shared = ga.boundary.intersection(gb.boundary)
+        ga, gb = filled_boundary(simplified[i]), filled_boundary(simplified[j])
+        shared = ga.intersection(gb)
         if shared.is_empty:
-            shared = ga.boundary.intersection(gb.buffer(0.004))
-        lines = project_lines(shared, 0.012)
+            shared = ga.intersection(gb.buffer(0.004))
+        lines = project_lines(shared)
         if lines:
             borders.append({"a": i, "b": j, "lines": lines})
 

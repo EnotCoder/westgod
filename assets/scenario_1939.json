@@ -350,7 +350,12 @@
     "SY": "FRA",
     "LB": "FRA",
     "IQ": "IRQ",
-    "AF": "AFG"
+    "AF": "AFG",
+    "MA": "FRA",
+    "DZ": "FRA",
+    "TN": "FRA",
+    "LY": "ITA",
+    "EG": "GBR"
   },
   "overrides": {
     "PL": {
