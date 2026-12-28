@@ -870,13 +870,25 @@ mod tests {
             g.tick_day();
             let dirty = std::mem::take(&mut g.dirty_regions);
             if !dirty.is_empty() {
-                for (min, max) in r.update(&g.data, &g.owner, &g.countries, &dirty) {
+                let full_refresh = dirty.iter().any(|&rid| {
+                    let bbox = g.data.regions[rid].bbox;
+                    (bbox[2] - bbox[0]) * (r.width as f32 / g.data.aspect) < 2.0
+                        || (bbox[3] - bbox[1]) * (r.height as f32) < 2.0
+                });
+                let rects = r.update(&g.data, &g.owner, &g.countries, &dirty);
+                if full_refresh {
+                    assert_eq!(rects, vec![([0, 0], [r.width as usize, r.height as usize])]);
+                }
+                for (min, max) in rects {
                     assert!(max[0] <= r.width as usize && max[1] <= r.height as usize);
                     let img = r.sub_image(min, max);
                     assert_eq!(img.size, [max[0] - min[0], max[1] - min[1]]);
-                    assert!(
-                        (max[0] - min[0]) * (max[1] - min[1]) < (r.width * r.height / 4) as usize
-                    );
+                    if !full_refresh {
+                        assert!(
+                            (max[0] - min[0]) * (max[1] - min[1])
+                                < (r.width * r.height / 4) as usize
+                        );
+                    }
                 }
             }
             let fronts = g.front_views();
@@ -887,5 +899,72 @@ mod tests {
             }
         }
         assert!(saw_front, "war should have produced a front");
+    }
+
+    #[test]
+    fn capturing_a_small_region_matches_a_full_pixel_art_rebuild() {
+        let mut game = Game::new_scenario(42, Scenario::Europe1939);
+        let (rid, neighbor) = game
+            .data
+            .borders
+            .iter()
+            .flat_map(|border| [(border.a, border.b), (border.b, border.a)])
+            .filter(|&(rid, neighbor)| game.owner[rid] != game.owner[neighbor])
+            .min_by(|&(a, _), &(b, _)| {
+                let area = |rid: usize| {
+                    let bbox = game.data.regions[rid].bbox;
+                    (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
+                };
+                area(a).total_cmp(&area(b))
+            })
+            .expect("map should have a contested region border");
+        let next_owner = game.owner[neighbor].expect("neighbor should have an owner");
+        let mut incremental = MapRenderer::new(&game.data);
+        incremental.rebuild_full(&game.data, &game.owner, &game.countries);
+
+        assert!(game.assign_region(rid, next_owner));
+        let dirty = std::mem::take(&mut game.dirty_regions);
+        let rects = incremental.update(&game.data, &game.owner, &game.countries, &dirty);
+        assert_eq!(
+            rects,
+            vec![(
+                [0, 0],
+                [incremental.width as usize, incremental.height as usize]
+            )]
+        );
+
+        let mut full = MapRenderer::new(&game.data);
+        full.rebuild_full(&game.data, &game.owner, &game.countries);
+        let incremental_image = incremental.image();
+        let full_image = full.image();
+        let changed: Vec<usize> = incremental_image
+            .pixels
+            .iter()
+            .zip(&full_image.pixels)
+            .enumerate()
+            .filter_map(|(idx, (a, b))| (a != b).then_some(idx))
+            .collect();
+        assert!(
+            changed.is_empty(),
+            "incremental capture of {} changed {} map pixels; bounds {:?}; region bbox {:?}; label {:?}; pixel {:?} -> {:?}",
+            game.data.regions[rid].name,
+            changed.len(),
+            changed
+                .iter()
+                .fold([usize::MAX, usize::MAX, 0, 0], |[x0, y0, x1, y1], idx| {
+                    let x = idx % incremental_image.size[0];
+                    let y = idx / incremental_image.size[0];
+                    [x0.min(x), y0.min(y), x1.max(x), y1.max(y)]
+                }),
+            game.data.regions[rid].bbox,
+            game.data.regions[rid].label,
+            changed.first().map(|idx| incremental_image.pixels[*idx]),
+            changed.first().map(|idx| full_image.pixels[*idx])
+        );
+        assert_eq!(
+            incremental.border_image().pixels,
+            full.border_image().pixels,
+            "incremental capture should repaint country borders identically"
+        );
     }
 }

@@ -109,6 +109,30 @@ fn posterized_channel(channel: f32, brightness: f32) -> u8 {
     ((channel * brightness / 8.0).round() * 8.0).clamp(0.0, 248.0) as u8
 }
 
+fn fill_region<C: CountryColor>(
+    pixmap: &mut Pixmap,
+    region: &crate::data::RegionDef,
+    path: &Path,
+    rid: usize,
+    owner: Option<usize>,
+    countries: &[C],
+    paint: &mut Paint<'_>,
+    sx: f32,
+    sy: f32,
+) {
+    paint.set_color(region_color(owner, rid, countries));
+    pixmap.fill_path(path, paint, FillRule::Winding, Transform::identity(), None);
+
+    let bbox = region.bbox;
+    if (bbox[2] - bbox[0]) * sx < 1.0 || (bbox[3] - bbox[1]) * sy < 1.0 {
+        let x = (region.label[0] * sx).floor();
+        let y = (region.label[1] * sy).floor();
+        if let Some(pixel) = Rect::from_xywh(x, y, 1.0, 1.0) {
+            pixmap.fill_rect(pixel, paint, Transform::identity(), None);
+        }
+    }
+}
+
 fn thin_stroke_base(width: f32) -> (Paint<'static>, Stroke) {
     let mut paint = Paint::default();
     paint.set_color(Color::from_rgba8(8, 12, 20, 70));
@@ -401,14 +425,18 @@ impl MapRenderer {
         fill_paint.anti_alias = false;
 
         for rid in 0..data.regions.len() {
-            fill_paint.set_color(region_color(owner[rid], rid, countries));
+            let region = &data.regions[rid];
             let path = &self.region_paths[rid];
-            self.pixmap.fill_path(
+            fill_region(
+                &mut self.pixmap,
+                region,
                 path,
-                &fill_paint,
-                FillRule::Winding,
-                Transform::identity(),
-                None,
+                rid,
+                owner[rid],
+                countries,
+                &mut fill_paint,
+                self.base_sx,
+                self.base_sy,
             );
             self.pixmap
                 .stroke_path(path, &thin_paint, &border_thin, Transform::identity(), None);
@@ -460,11 +488,24 @@ impl MapRenderer {
             return Vec::new();
         }
 
+        let has_small_region = ids.iter().any(|&rid| {
+            let bbox = data.regions[rid].bbox;
+            (bbox[2] - bbox[0]) * self.base_sx < 2.0 || (bbox[3] - bbox[1]) * self.base_sy < 2.0
+        });
+        if has_small_region {
+            // Tiny polygons can share the same raster pixels; redraw them in
+            // canonical map order instead of patching only the captured path.
+            let front_overlay = self.front_overlay.clone();
+            let front_targets = self.last_front_targets.clone();
+            self.rebuild_full(data, owner, countries);
+            self.front_overlay = front_overlay;
+            self.last_front_targets = front_targets;
+            return vec![([0, 0], [self.width as usize, self.height as usize])];
+        }
+
         let (thin_paint, border_thin) = thin_stroke(self.width);
         let mut fill_paint = Paint::default();
         fill_paint.anti_alias = false;
-
-        // 1. Opaque base fill for every affected region.
         for &rid in &ids {
             fill_paint.set_color(region_color(owner[rid], rid, countries));
             let path = &self.region_paths[rid];
@@ -479,14 +520,16 @@ impl MapRenderer {
                 .stroke_path(path, &thin_paint, &border_thin, Transform::identity(), None);
         }
 
-        // 2. Rebuild the dark border overlay in every rect touched by this
-        //    update. Clearing everything first avoids erasing neighbouring
-        //    borders that are not part of the affected regions.
-        let mut rects: Vec<([usize; 2], [usize; 2])> = ids
+        let region_rects: Vec<([usize; 2], [usize; 2])> = ids
             .iter()
             .map(|&rid| self.padded_region_rect(data, rid))
             .filter(|(min, max)| max[0] > min[0] && max[1] > min[1])
             .collect();
+
+        // Rebuild the dark border overlay in every rect touched by this
+        // update. Clearing everything first avoids erasing neighbouring
+        // borders that are not part of the affected regions.
+        let mut rects = region_rects;
 
         let mut seen_border = vec![false; self.border_paths.len()];
         let mut borders_to_draw = Vec::new();
@@ -518,8 +561,6 @@ impl MapRenderer {
         }
 
         let (border_paint, border_stroke) = border_paint_and_stroke(self.width);
-        let mut erase_stroke = border_stroke.clone();
-        erase_stroke.width *= 1.15;
         for bi in borders_to_draw {
             let (a, b, path, _) = &self.border_paths[bi];
             if owner[*a] != owner[*b] {
@@ -527,22 +568,6 @@ impl MapRenderer {
                     path,
                     &border_paint,
                     &border_stroke,
-                    Transform::identity(),
-                    None,
-                );
-            } else {
-                fill_paint.set_color(region_color(owner[*a], *a, countries));
-                self.pixmap.stroke_path(
-                    path,
-                    &fill_paint,
-                    &erase_stroke,
-                    Transform::identity(),
-                    None,
-                );
-                self.pixmap.stroke_path(
-                    path,
-                    &thin_paint,
-                    &border_thin,
                     Transform::identity(),
                     None,
                 );

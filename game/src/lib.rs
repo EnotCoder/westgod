@@ -1612,6 +1612,11 @@ mod tests {
                 .unwrap();
             assert_eq!(g.owned[cid].len(), 1, "{code} should be a single region");
         }
+        let france = country_id(&g, "FR");
+        assert!(
+            g.owned[france].len() >= 90,
+            "France should be split into its administrative departments"
+        );
         assert!(g.data.countries.iter().all(|c| c.code != "VA"));
         // The map reaches the Urals and includes the Caucasus and western
         // Central Asia / Middle East.
@@ -1998,9 +2003,9 @@ mod tests {
     fn peer_war_faces_resistance_and_does_not_steamroll() {
         let mut g = Game::new(999);
         let de = country_id(&g, "DE");
-        let fr = country_id(&g, "FR");
+        let pl = country_id(&g, "PL");
         let v0 = g.map_version;
-        assert!(g.declare_war(de, fr));
+        assert!(g.declare_war(de, pl));
         for _ in 0..120 {
             g.tick_day();
         }
@@ -2009,8 +2014,10 @@ mod tests {
             "war should still capture border regions"
         );
         assert!(
-            g.alive(de) && g.alive(fr),
-            "equal neighbours should resist instead of being steamrolled in months"
+            g.alive(de) && g.alive(pl),
+            "equal neighbours should resist instead of being steamrolled in months; Germany {} regions, Poland {} regions",
+            g.owned[de].len(),
+            g.owned[pl].len()
         );
         let mut ctrl = Game::new(999);
         for _ in 0..120 {
@@ -2018,7 +2025,7 @@ mod tests {
         }
         assert!(
             g.countries[de].army < ctrl.countries[de].army
-                || g.countries[fr].army < ctrl.countries[fr].army,
+                || g.countries[pl].army < ctrl.countries[pl].army,
             "war should visibly drain armies compared to peace"
         );
     }

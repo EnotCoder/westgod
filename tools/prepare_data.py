@@ -90,7 +90,7 @@ COUNTRIES = {
 
 # Countries whose admin-1 units are too small/fragmented are grouped into
 # their higher level statistical region (Natural Earth "region" field).
-MERGE_BY_REGION = {"FRA", "ITA", "GBR", "ESP", "LVA", "SVN", "MKD", "IRL", "KOS", "HUN", "AZE"}
+MERGE_BY_REGION = {"ITA", "GBR", "ESP", "LVA", "SVN", "MKD", "IRL", "KOS", "HUN", "AZE"}
 
 # Microstates are never split into several regions: each is a single region.
 SINGLE_REGION = {"AND", "LIE", "LUX", "MCO", "MLT", "SMR"}

@@ -1,5 +1,7 @@
 //! Map viewport: coordinate transform, input, pixel-art map and labels.
 
+use std::collections::HashSet;
+
 use eframe::egui::{
     self, Color32, CursorIcon, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
 };
@@ -114,6 +116,82 @@ pub(super) fn paint_soldiers(
 }
 
 impl App {
+    fn draw_pixel_outline(
+        painter: &egui::Painter,
+        xf: &Xf,
+        region: &RegionDef,
+        color: Color32,
+        width: f32,
+        clip: Rect,
+        pixel_size: f32,
+    ) {
+        let b = region.bbox;
+        let min = xf.world_to_screen([b[0], b[1]]);
+        let max = xf.world_to_screen([b[2], b[3]]);
+        if !Rect::from_min_max(min, max).intersects(clip) {
+            return;
+        }
+
+        let thickness = (width / pixel_size).round().max(1.0) as i32;
+        let start = -(thickness / 2);
+        let end = start + thickness;
+        let mut drawn = HashSet::new();
+        let pixel_painter = painter.with_clip_rect(clip);
+
+        for poly in &region.polys {
+            if poly.len() < 3 {
+                continue;
+            }
+            for idx in 0..poly.len() {
+                let a = xf.world_to_screen(poly[idx]);
+                let b = xf.world_to_screen(poly[(idx + 1) % poly.len()]);
+                let (mut x, mut y) = (
+                    ((a.x - xf.origin.x) / pixel_size).round() as i32,
+                    ((a.y - xf.origin.y) / pixel_size).round() as i32,
+                );
+                let (x1, y1) = (
+                    ((b.x - xf.origin.x) / pixel_size).round() as i32,
+                    ((b.y - xf.origin.y) / pixel_size).round() as i32,
+                );
+                let dx = (x1 - x).abs();
+                let sx = if x < x1 { 1 } else { -1 };
+                let dy = -(y1 - y).abs();
+                let sy = if y < y1 { 1 } else { -1 };
+                let mut error = dx + dy;
+
+                loop {
+                    for oy in start..end {
+                        for ox in start..end {
+                            let cell = (x + ox, y + oy);
+                            if !drawn.insert(cell) {
+                                continue;
+                            }
+                            let top_left =
+                                xf.origin + vec2(cell.0 as f32, cell.1 as f32) * pixel_size;
+                            let pixel_rect =
+                                Rect::from_min_size(top_left, vec2(pixel_size, pixel_size));
+                            if pixel_rect.intersects(clip) {
+                                pixel_painter.rect_filled(pixel_rect, 0.0, color);
+                            }
+                        }
+                    }
+                    if x == x1 && y == y1 {
+                        break;
+                    }
+                    let twice_error = 2 * error;
+                    if twice_error >= dy {
+                        error += dy;
+                        x += sx;
+                    }
+                    if twice_error <= dx {
+                        error += dx;
+                        y += sy;
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn paint_at(&mut self, pos: Pos2, xf: &Xf) {
         let w = xf.screen_to_world(pos);
         let Some(rid) = region_at(&self.game.data, w[0], w[1]) else {
@@ -549,13 +627,14 @@ impl App {
         // Hovered region subtle outline.
         if let Some(hr) = self.hovered_region {
             if Some(hr) != self.selected_region {
-                Self::draw_region_outline(
+                Self::draw_pixel_outline(
                     &painter,
                     &xf,
                     &self.game.data.regions[hr],
                     Color32::from_rgba_unmultiplied(255, 255, 255, 110),
                     1.4,
                     rect,
+                    (xf.scale / self.renderer.height as f32).max(1.0 / ctx.pixels_per_point()),
                 );
             }
         }
