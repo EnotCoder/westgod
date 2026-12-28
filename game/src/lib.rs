@@ -1,9 +1,16 @@
+//! Simulation state, diplomacy, wars and armies.
+
+pub mod ideology;
+pub mod scenario;
+
+pub use ideology::Ideology;
+pub use scenario::Scenario;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
 
-use serde::Deserialize;
-
-use crate::data::{CountryDef, MapData, NEW_COLORS, load_map, parse_hex, region_at};
+use engine::data::{MapData, NEW_COLORS, parse_hex, region_at};
+use scenario::{ScenarioSetup, scenario_setup};
 
 /// AI wars are intentionally rare: one may start roughly every 140 days, and
 /// never more than a handful are active at once.
@@ -22,8 +29,8 @@ const IDEOLOGY_MIN_STABLE_DAYS: u32 = 60;
 const IDEOLOGY_WAR_CHANCE_MULT: f32 = 2.5;
 const IDEOLOGY_LOW_ARMY_MULT: f32 = 1.4;
 
-/// Foot soldiers are drawn as small dots when the map is zoomed in to the
-/// terrain relief. Each active land front sends a small attacking squad from
+/// Foot soldiers are drawn as small dots when the map is zoomed in.
+/// Each active land front sends a small attacking squad from
 /// its staging region toward an enemy region, where the regional garrison
 /// defends until the last soldier falls and the region is occupied.
 pub const SOLDIER_MIN_ZOOM: f32 = 2.0;
@@ -37,398 +44,6 @@ const SOLDIER_MAX_SPEED: f32 = 0.045;
 const MAX_FRONTS_PER_WAR: usize = 3;
 
 /// Playable historical setup. Both scenarios share the same region geometry,
-/// but have different countries, borders, starting dates and opening wars.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Scenario {
-    Modern2022,
-    Europe1939,
-}
-
-impl Scenario {
-    pub const ALL: [Scenario; 2] = [Scenario::Europe1939, Scenario::Modern2022];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Scenario::Modern2022 => "2022",
-            Scenario::Europe1939 => "1939",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Scenario::Modern2022 => "Современная Европа",
-            Scenario::Europe1939 => "Европа 1939",
-        }
-    }
-
-    pub fn date_label(self) -> &'static str {
-        match self {
-            Scenario::Modern2022 => "1 января 2022",
-            Scenario::Europe1939 => "1 сентября 1939",
-        }
-    }
-
-    pub fn badge(self) -> &'static str {
-        match self {
-            Scenario::Modern2022 => "МИРНОЕ НАЧАЛО",
-            Scenario::Europe1939 => "ВОЙНА УЖЕ ИДЁТ",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            Scenario::Modern2022 => {
-                "Современные государства и границы. Мирное начало — войны начнутся только по вашей воле или с включёнными ИИ-войнами."
-            }
-            Scenario::Europe1939 => {
-                "Германия и СССР уже наступают на Польшу. Перекроите границы воюющей Европы и решите, кто выстоит."
-            }
-        }
-    }
-
-    pub fn accent(self) -> [u8; 3] {
-        match self {
-            Scenario::Modern2022 => [92, 180, 255],
-            Scenario::Europe1939 => [255, 180, 96],
-        }
-    }
-
-    pub fn start_date(self) -> (i32, u32, u32) {
-        match self {
-            Scenario::Modern2022 => (2022, 1, 1),
-            Scenario::Europe1939 => (1939, 9, 1),
-        }
-    }
-}
-
-/// Political regimes that shape a country's army growth and appetite for war.
-/// Countries can change them over time, and the player can impose any of them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Ideology {
-    Democracy,
-    Monarchy,
-    Authoritarianism,
-    Fascism,
-    NationalSocialism,
-    Communism,
-}
-
-impl Ideology {
-    pub const ALL: [Ideology; 6] = [
-        Ideology::Democracy,
-        Ideology::Monarchy,
-        Ideology::Authoritarianism,
-        Ideology::Fascism,
-        Ideology::NationalSocialism,
-        Ideology::Communism,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Ideology::Democracy => "Демократия",
-            Ideology::Monarchy => "Монархия",
-            Ideology::Authoritarianism => "Авторитаризм",
-            Ideology::Fascism => "Фашизм",
-            Ideology::NationalSocialism => "Национал-социализм",
-            Ideology::Communism => "Коммунизм",
-        }
-    }
-
-    pub fn short_label(self) -> &'static str {
-        match self {
-            Ideology::Democracy => "Демокр.",
-            Ideology::Monarchy => "Монархия",
-            Ideology::Authoritarianism => "Авторит.",
-            Ideology::Fascism => "Фашизм",
-            Ideology::NationalSocialism => "Нац.-соц.",
-            Ideology::Communism => "Коммунизм",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            Ideology::Democracy => {
-                "Демократия: миролюбива и реже начинает войны; обычный прирост армии."
-            }
-            Ideology::Monarchy => "Монархия: умеренная агрессия; прирост армии ×1.05.",
-            Ideology::Authoritarianism => {
-                "Авторитаризм: твёрдая власть и частые войны; прирост армии ×1.08."
-            }
-            Ideology::Fascism => "Фашизм: реваншизм и высокая агрессия; прирост армии ×1.12.",
-            Ideology::NationalSocialism => {
-                "Национал-социализм: военная машина и максимальная агрессия; прирост армии ×1.15."
-            }
-            Ideology::Communism => {
-                "Коммунизм: всеобщая мобилизация и высокая агрессия; прирост армии ×1.10."
-            }
-        }
-    }
-
-    pub fn color(self) -> [u8; 3] {
-        match self {
-            Ideology::Democracy => [92, 180, 255],
-            Ideology::Monarchy => [196, 154, 255],
-            Ideology::Authoritarianism => [186, 176, 156],
-            Ideology::Fascism => [222, 166, 96],
-            Ideology::NationalSocialism => [206, 118, 108],
-            Ideology::Communism => [232, 98, 88],
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key.trim().to_ascii_lowercase().as_str() {
-            "democracy" => Some(Ideology::Democracy),
-            "monarchy" => Some(Ideology::Monarchy),
-            "authoritarianism" => Some(Ideology::Authoritarianism),
-            "fascism" => Some(Ideology::Fascism),
-            "national_socialism" => Some(Ideology::NationalSocialism),
-            "communism" => Some(Ideology::Communism),
-            _ => None,
-        }
-    }
-
-    pub fn army_growth_mult(self) -> f64 {
-        match self {
-            Ideology::Democracy => 1.0,
-            Ideology::Monarchy => 1.05,
-            Ideology::Authoritarianism => 1.08,
-            Ideology::Fascism => 1.12,
-            Ideology::NationalSocialism => 1.15,
-            Ideology::Communism => 1.10,
-        }
-    }
-
-    /// Relative weight when choosing which pair of neighbours goes to war.
-    pub fn aggression(self) -> f64 {
-        match self {
-            Ideology::Democracy => 0.70,
-            Ideology::Monarchy => 0.90,
-            Ideology::Authoritarianism => 1.10,
-            Ideology::Fascism => 1.40,
-            Ideology::NationalSocialism => 1.60,
-            Ideology::Communism => 1.25,
-        }
-    }
-
-    /// Possible ideological shifts and their relative weights. The current
-    /// ideology is never included.
-    fn transitions(self) -> &'static [(Ideology, f32)] {
-        use Ideology::*;
-        match self {
-            Democracy => &[
-                (Monarchy, 2.0),
-                (Authoritarianism, 2.0),
-                (Fascism, 0.7),
-                (NationalSocialism, 0.4),
-                (Communism, 1.0),
-            ],
-            Monarchy => &[
-                (Democracy, 3.0),
-                (Authoritarianism, 2.0),
-                (Fascism, 1.0),
-                (NationalSocialism, 0.4),
-                (Communism, 0.8),
-            ],
-            Authoritarianism => &[
-                (Democracy, 2.2),
-                (Monarchy, 1.3),
-                (Fascism, 1.6),
-                (NationalSocialism, 1.0),
-                (Communism, 1.4),
-            ],
-            Fascism => &[
-                (Authoritarianism, 2.2),
-                (NationalSocialism, 1.8),
-                (Monarchy, 0.9),
-                (Democracy, 0.7),
-                (Communism, 0.4),
-            ],
-            NationalSocialism => &[
-                (Authoritarianism, 2.2),
-                (Fascism, 2.0),
-                (Monarchy, 0.8),
-                (Democracy, 0.5),
-                (Communism, 0.3),
-            ],
-            Communism => &[
-                (Authoritarianism, 2.0),
-                (Democracy, 1.3),
-                (NationalSocialism, 0.4),
-                (Fascism, 0.5),
-                (Monarchy, 0.8),
-            ],
-        }
-    }
-}
-
-impl Default for Ideology {
-    fn default() -> Self {
-        Ideology::Democracy
-    }
-}
-
-/// Default regimes for the modern 2022 map.
-fn default_modern_ideology(code: &str) -> Ideology {
-    match code {
-        "GB" | "ES" | "SE" | "NO" | "DK" | "NL" | "BE" | "LU" | "MC" | "LI" | "AD" => {
-            Ideology::Monarchy
-        }
-        "RU" | "BY" | "TR" | "AZ" | "KZ" | "UZ" | "TM" | "IR" | "SY" | "AF" => {
-            Ideology::Authoritarianism
-        }
-        _ => Ideology::Democracy,
-    }
-}
-
-#[derive(Deserialize)]
-#[allow(dead_code)]
-struct ScenarioCountryDef {
-    code: String,
-    name: String,
-    color: String,
-    #[serde(default)]
-    ideology: Option<String>,
-    #[serde(default)]
-    capital_from: Option<String>,
-    #[serde(default)]
-    capital_region: Option<String>,
-    #[serde(default)]
-    capital_name: String,
-}
-
-#[derive(Deserialize)]
-#[allow(dead_code)]
-struct ScenarioFile {
-    title: String,
-    start_year: i32,
-    start_month: u32,
-    start_day: u32,
-    countries: Vec<ScenarioCountryDef>,
-    base_map: BTreeMap<String, String>,
-    #[serde(default)]
-    overrides: BTreeMap<String, BTreeMap<String, String>>,
-    #[serde(default)]
-    extra_sea_links: Vec<[String; 2]>,
-    #[serde(default)]
-    wars: Vec<[String; 2]>,
-}
-
-struct ScenarioSetup {
-    scenario: Scenario,
-    data: MapData,
-    ideologies: Vec<Ideology>,
-    initial_wars: Vec<(usize, usize)>,
-}
-
-fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
-    match scenario {
-        Scenario::Modern2022 => {
-            let data = load_map();
-            let ideologies = data
-                .countries
-                .iter()
-                .map(|c| default_modern_ideology(&c.code))
-                .collect();
-            ScenarioSetup {
-                scenario,
-                data,
-                ideologies,
-                initial_wars: Vec::new(),
-            }
-        }
-        Scenario::Europe1939 => {
-            let base = load_map();
-            let file: ScenarioFile =
-                serde_json::from_str(include_str!("../assets/scenario_1939.json"))
-                    .expect("assets/scenario_1939.json is missing or malformed");
-
-            let mut index: BTreeMap<String, usize> = BTreeMap::new();
-            let mut new_countries = Vec::with_capacity(file.countries.len());
-            let mut ideologies = Vec::with_capacity(file.countries.len());
-            for (i, c) in file.countries.iter().enumerate() {
-                index.insert(c.code.clone(), i);
-                let ideology = match &c.ideology {
-                    Some(key) => Ideology::from_key(key)
-                        .unwrap_or_else(|| panic!("unknown 1939 ideology {key} for {}", c.code)),
-                    None => Ideology::default(),
-                };
-                ideologies.push(ideology);
-                let capital_label = if let Some(from) = &c.capital_from {
-                    base.countries
-                        .iter()
-                        .find(|bc| &bc.code == from)
-                        .and_then(|bc| bc.capital_label)
-                } else if let Some(region_name) = &c.capital_region {
-                    base.regions
-                        .iter()
-                        .find(|r| &r.name == region_name)
-                        .map(|r| r.label)
-                } else {
-                    None
-                };
-                new_countries.push(CountryDef {
-                    code: c.code.clone(),
-                    name: c.name.clone(),
-                    name_en: String::new(),
-                    color: c.color.clone(),
-                    label: capital_label.unwrap_or([0.5, 0.5]),
-                    capital_name: c.capital_name.clone(),
-                    capital_label,
-                });
-            }
-
-            let mut data = base.clone();
-            data.countries = new_countries;
-            for rid in 0..data.regions.len() {
-                let base_code = &base.countries[base.regions[rid].country].code;
-                let region_name = &base.regions[rid].name;
-                let target_code = file
-                    .overrides
-                    .get(base_code)
-                    .and_then(|m| m.get(region_name))
-                    .or_else(|| file.base_map.get(base_code))
-                    .unwrap_or_else(|| panic!("no 1939 owner for {base_code} / {region_name}"));
-                let cid = *index
-                    .get(target_code)
-                    .unwrap_or_else(|| panic!("unknown 1939 country code {target_code}"));
-                data.regions[rid].country = cid;
-            }
-
-            for pair in &file.extra_sea_links {
-                let find = |name: &str| {
-                    base.regions
-                        .iter()
-                        .position(|r| r.name == name)
-                        .unwrap_or_else(|| panic!("unknown region for sea link: {name}"))
-                };
-                let a = find(&pair[0]);
-                let b = find(&pair[1]);
-                if !data.sea_adj[a].contains(&b) {
-                    data.sea_adj[a].push(b);
-                    data.sea_adj[b].push(a);
-                }
-            }
-
-            let initial_wars = file
-                .wars
-                .iter()
-                .filter_map(|pair| {
-                    let a = *index.get(&pair[0])?;
-                    let b = *index.get(&pair[1])?;
-                    (a != b).then_some((a, b))
-                })
-                .collect();
-
-            ScenarioSetup {
-                scenario,
-                data,
-                ideologies,
-                initial_wars,
-            }
-        }
-    }
-}
-
 fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -471,6 +86,12 @@ pub struct Country {
     pub ideology_since: u32,
 }
 
+impl engine::render::CountryColor for Country {
+    fn color(&self) -> [u8; 3] {
+        self.color
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FrontKind {
     Land,
@@ -492,15 +113,7 @@ pub struct Front {
     pub stall_days: u32,
 }
 
-/// Read-only front data used by the map renderer to paint partial captures.
-#[derive(Clone, Copy)]
-pub struct FrontView {
-    pub target: usize,
-    pub from: usize,
-    pub progress: f32,
-    pub color: [u8; 3],
-    pub naval: bool,
-}
+pub use engine::render::FrontView;
 
 #[derive(Clone)]
 pub struct Ship {

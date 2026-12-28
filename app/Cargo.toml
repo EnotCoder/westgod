@@ -1,0 +1,9 @@
+[package]
+name = "westgod"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+eframe.workspace = true
+engine = { path = "../engine" }
+game = { path = "../game" }

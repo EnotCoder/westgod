@@ -30,6 +30,32 @@ pub struct BorderDef {
     pub a: usize,
     pub b: usize,
     pub lines: Vec<Vec<[f32; 2]>>,
+    /// World-space bounding box of `lines`, filled at load time.
+    #[serde(skip)]
+    pub bbox: [f32; 4],
+}
+
+impl BorderDef {
+    fn compute_bbox(&mut self) {
+        let mut bbox = [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        for line in &self.lines {
+            for &p in line {
+                bbox[0] = bbox[0].min(p[0]);
+                bbox[1] = bbox[1].min(p[1]);
+                bbox[2] = bbox[2].max(p[0]);
+                bbox[3] = bbox[3].max(p[1]);
+            }
+        }
+        if !bbox[0].is_finite() {
+            bbox = [0.0; 4];
+        }
+        self.bbox = bbox;
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -75,8 +101,11 @@ fn build_grid(data: &MapData) -> Vec<Vec<usize>> {
 }
 
 pub fn load_map() -> MapData {
-    let mut data: MapData = serde_json::from_str(include_str!("../assets/europe.json"))
+    let mut data: MapData = serde_json::from_str(include_str!("../../assets/europe.json"))
         .expect("assets/europe.json is missing or malformed");
+    for border in &mut data.borders {
+        border.compute_bbox();
+    }
     let (land_adj, sea_adj) = compute_links(&data);
     data.land_adj = land_adj;
     data.sea_adj = sea_adj;

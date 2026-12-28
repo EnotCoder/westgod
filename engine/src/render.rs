@@ -5,7 +5,22 @@ use tiny_skia::{
 };
 
 use crate::data::MapData;
-use crate::game::{Country, FrontView};
+
+/// Minimal country view needed by the map renderer, implemented by `game::Country`
+/// so `engine` does not depend on the simulation crate.
+pub trait CountryColor {
+    fn color(&self) -> [u8; 3];
+}
+
+/// Read-only front data used by the map renderer to paint partial captures.
+#[derive(Clone, Copy)]
+pub struct FrontView {
+    pub target: usize,
+    pub from: usize,
+    pub progress: f32,
+    pub color: [u8; 3],
+    pub naval: bool,
+}
 
 const SCALE: f32 = 1600.0;
 /// The map is rasterized once at this width, which keeps moderate zoom sharp
@@ -23,11 +38,15 @@ pub struct MapRenderer {
     /// Static transparent overlay with the dark coastline, drawn on top of the
     /// ownership layer so incremental region updates never damage it.
     coast_overlay: Pixmap,
+    /// Transparent layer with country borders. Kept separate from the fills so
+    /// zoomed-in views can replace it with crisp screen-space vector outlines.
+    border_overlay: Pixmap,
     /// Transparent layer with the in-progress front overlays. Kept separate so
     /// advancing fronts never force a repaint of region fills and borders.
     front_overlay: Pixmap,
     region_paths: Vec<Path>,
-    border_paths: Vec<(usize, usize, Path)>,
+    /// (region A, region B, path, world-space bounding box)
+    border_paths: Vec<(usize, usize, Path, [f32; 4])>,
     /// Border-path indices touching each region.
     region_borders: Vec<Vec<usize>>,
     /// Targets painted with a front overlay on the previous update, so their
@@ -68,10 +87,10 @@ fn build_lines(lines: &[Vec<[f32; 2]>], sx: f32, sy: f32) -> Option<Path> {
     if any { pb.finish() } else { None }
 }
 
-fn region_color(owner: Option<usize>, rid: usize, countries: &[Country]) -> Color {
+fn region_color<C: CountryColor>(owner: Option<usize>, rid: usize, countries: &[C]) -> Color {
     let (r, g, b) = match owner {
         Some(cid) => {
-            let c = countries[cid].color;
+            let c = countries[cid].color();
             (c[0] as f32, c[1] as f32, c[2] as f32)
         }
         None => (92.0, 100.0, 112.0),
@@ -279,14 +298,14 @@ impl MapRenderer {
             .map(|r| build_polygons(&r.polys, sx, sy).unwrap_or_else(empty_path))
             .collect();
 
-        let border_paths: Vec<(usize, usize, Path)> = data
+        let border_paths: Vec<(usize, usize, Path, [f32; 4])> = data
             .borders
             .iter()
-            .filter_map(|b| build_lines(&b.lines, sx, sy).map(|p| (b.a, b.b, p)))
+            .filter_map(|b| build_lines(&b.lines, sx, sy).map(|p| (b.a, b.b, p, b.bbox)))
             .collect();
 
         let mut region_borders = vec![Vec::new(); data.regions.len()];
-        for (idx, (a, b, _)) in border_paths.iter().enumerate() {
+        for (idx, (a, b, _, _)) in border_paths.iter().enumerate() {
             if *a < region_borders.len() {
                 region_borders[*a].push(idx);
             }
@@ -327,6 +346,7 @@ impl MapRenderer {
             coast_overlay.stroke_path(coast, &paint, &stroke, Transform::identity(), None);
         }
 
+        let border_overlay = Pixmap::new(width, height).expect("failed to allocate border layer");
         let front_overlay = Pixmap::new(width, height).expect("failed to allocate front layer");
         let pixmap = background.clone();
         MapRenderer {
@@ -337,6 +357,7 @@ impl MapRenderer {
             pixmap,
             background,
             coast_overlay,
+            border_overlay,
             front_overlay,
             region_paths,
             border_paths,
@@ -346,10 +367,16 @@ impl MapRenderer {
     }
 
     /// Full repaint. Only used on startup and reset.
-    pub fn rebuild_full(&mut self, data: &MapData, owner: &[Option<usize>], countries: &[Country]) {
+    pub fn rebuild_full<C: CountryColor>(
+        &mut self,
+        data: &MapData,
+        owner: &[Option<usize>],
+        countries: &[C],
+    ) {
         self.pixmap
             .data_mut()
             .copy_from_slice(self.background.data());
+        self.border_overlay.data_mut().fill(0);
         self.last_front_targets.clear();
         self.front_overlay.data_mut().fill(0);
 
@@ -372,9 +399,9 @@ impl MapRenderer {
         }
 
         let (border_paint, border_stroke) = border_paint_and_stroke(self.width);
-        for (a, b, path) in &self.border_paths {
+        for (a, b, path, _) in &self.border_paths {
             if owner[*a] != owner[*b] {
-                self.pixmap.stroke_path(
+                self.border_overlay.stroke_path(
                     path,
                     &border_paint,
                     &border_stroke,
@@ -397,11 +424,11 @@ impl MapRenderer {
 
     /// Repaint changed regions and the borders touching them. Returns small
     /// dirty rectangles for partial texture uploads.
-    pub fn update(
+    pub fn update<C: CountryColor>(
         &mut self,
         data: &MapData,
         owner: &[Option<usize>],
-        countries: &[Country],
+        countries: &[C],
         dirty: &[usize],
     ) -> Vec<([usize; 2], [usize; 2])> {
         let n = data.regions.len();
@@ -436,61 +463,85 @@ impl MapRenderer {
                 .stroke_path(path, &thin_paint, &border_thin, Transform::identity(), None);
         }
 
-        // 2. Borders touching any affected region.
+        // 2. Rebuild the dark border overlay in every rect touched by this
+        //    update. Clearing everything first avoids erasing neighbouring
+        //    borders that are not part of the affected regions.
+        let mut rects: Vec<([usize; 2], [usize; 2])> = ids
+            .iter()
+            .map(|&rid| self.padded_region_rect(data, rid))
+            .filter(|(min, max)| max[0] > min[0] && max[1] > min[1])
+            .collect();
+
         let mut seen_border = vec![false; self.border_paths.len()];
-        let (border_paint, border_stroke) = border_paint_and_stroke(self.width);
-        let mut erase_stroke = border_stroke.clone();
-        erase_stroke.width *= 1.15;
+        let mut borders_to_draw = Vec::new();
         for &rid in &ids {
             for &bi in &self.region_borders[rid] {
-                if seen_border[bi] {
-                    continue;
-                }
-                seen_border[bi] = true;
-                let (a, b, path) = &self.border_paths[bi];
-                if owner[*a] != owner[*b] {
-                    self.pixmap.stroke_path(
-                        path,
-                        &border_paint,
-                        &border_stroke,
-                        Transform::identity(),
-                        None,
-                    );
-                } else {
-                    fill_paint.set_color(region_color(owner[*a], *a, countries));
-                    self.pixmap.stroke_path(
-                        path,
-                        &fill_paint,
-                        &erase_stroke,
-                        Transform::identity(),
-                        None,
-                    );
-                    self.pixmap.stroke_path(
-                        path,
-                        &thin_paint,
-                        &border_thin,
-                        Transform::identity(),
-                        None,
-                    );
+                if !seen_border[bi] {
+                    seen_border[bi] = true;
+                    borders_to_draw.push(bi);
                 }
             }
         }
+        let existing_count = rects.len();
+        for (bi, (_, _, _, bbox)) in self.border_paths.iter().enumerate() {
+            if seen_border[bi] {
+                continue;
+            }
+            let b = self.padded_bbox_rect(*bbox);
+            if rects[..existing_count]
+                .iter()
+                .any(|&(min, max)| rects_overlap(min, max, b.0, b.1))
+            {
+                seen_border[bi] = true;
+                borders_to_draw.push(bi);
+                rects.push(b);
+            }
+        }
+        for &(min, max) in &rects {
+            clear_pixmap_rect(&mut self.border_overlay, min, max);
+        }
 
-        ids.iter()
-            .map(|&rid| self.padded_region_rect(data, rid))
-            .filter(|(min, max)| max[0] > min[0] && max[1] > min[1])
-            .collect()
+        let (border_paint, border_stroke) = border_paint_and_stroke(self.width);
+        let mut erase_stroke = border_stroke.clone();
+        erase_stroke.width *= 1.15;
+        for bi in borders_to_draw {
+            let (a, b, path, _) = &self.border_paths[bi];
+            if owner[*a] != owner[*b] {
+                self.border_overlay.stroke_path(
+                    path,
+                    &border_paint,
+                    &border_stroke,
+                    Transform::identity(),
+                    None,
+                );
+            } else {
+                fill_paint.set_color(region_color(owner[*a], *a, countries));
+                self.pixmap.stroke_path(
+                    path,
+                    &fill_paint,
+                    &erase_stroke,
+                    Transform::identity(),
+                    None,
+                );
+                self.pixmap.stroke_path(
+                    path,
+                    &thin_paint,
+                    &border_thin,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
+        rects
     }
 
-    fn clear_overlay_rect(&mut self, min: [usize; 2], max: [usize; 2]) {
-        let stride = self.width as usize * 4;
-        let data = self.front_overlay.data_mut();
-        let x0 = min[0].min(self.width as usize);
-        let x1 = max[0].min(self.width as usize);
-        for y in min[1].min(self.height as usize)..max[1].min(self.height as usize) {
-            let row = y * stride;
-            data[row + x0 * 4..row + x1 * 4].fill(0);
-        }
+    fn padded_bbox_rect(&self, b: [f32; 4]) -> ([usize; 2], [usize; 2]) {
+        let pad = 8.0;
+        let x0 = (b[0] * self.base_sx - pad).floor().max(0.0) as usize;
+        let y0 = (b[1] * self.base_sy - pad).floor().max(0.0) as usize;
+        let x1 = ((b[2] * self.base_sx + pad).ceil() as usize + 1).min(self.width as usize);
+        let y1 = ((b[3] * self.base_sy + pad).ceil() as usize + 1).min(self.height as usize);
+        ([x0, y0], [x1.max(x0), y1.max(y0)])
     }
 
     /// Redraw the transparent front layer for the current set of active
@@ -517,7 +568,7 @@ impl MapRenderer {
             if max[0] <= min[0] || max[1] <= min[1] {
                 continue;
             }
-            self.clear_overlay_rect(min, max);
+            clear_pixmap_rect(&mut self.front_overlay, min, max);
             rects.push((min, max));
         }
 
@@ -540,6 +591,10 @@ impl MapRenderer {
         image_from_pixmap(&self.coast_overlay, self.width, self.height)
     }
 
+    pub fn border_image(&self) -> ColorImage {
+        image_from_pixmap(&self.border_overlay, self.width, self.height)
+    }
+
     pub fn front_overlay_image(&self) -> ColorImage {
         image_from_pixmap(&self.front_overlay, self.width, self.height)
     }
@@ -549,8 +604,34 @@ impl MapRenderer {
         sub_image_from_pixmap(&self.pixmap, self.width, min, max)
     }
 
+    pub fn border_sub_image(&self, min: [usize; 2], max: [usize; 2]) -> ColorImage {
+        sub_image_from_pixmap(&self.border_overlay, self.width, min, max)
+    }
+
     pub fn front_sub_image(&self, min: [usize; 2], max: [usize; 2]) -> ColorImage {
         sub_image_from_pixmap(&self.front_overlay, self.width, min, max)
+    }
+}
+
+fn rects_overlap(
+    a_min: [usize; 2],
+    a_max: [usize; 2],
+    b_min: [usize; 2],
+    b_max: [usize; 2],
+) -> bool {
+    a_min[0] < b_max[0] && b_min[0] < a_max[0] && a_min[1] < b_max[1] && b_min[1] < a_max[1]
+}
+
+fn clear_pixmap_rect(pixmap: &mut Pixmap, min: [usize; 2], max: [usize; 2]) {
+    let w = pixmap.width() as usize;
+    let h = pixmap.height() as usize;
+    let stride = w * 4;
+    let data = pixmap.data_mut();
+    let x0 = min[0].min(w);
+    let x1 = max[0].min(w);
+    for y in min[1].min(h)..max[1].min(h) {
+        let row = y * stride;
+        data[row + x0 * 4..row + x1 * 4].fill(0);
     }
 }
 
@@ -587,65 +668,4 @@ fn empty_path() -> Path {
 pub fn hex_color(s: &str) -> eframe::egui::Color32 {
     let [r, g, b] = crate::data::parse_hex(s);
     eframe::egui::Color32::from_rgb(r, g, b)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::game::Game;
-
-    #[test]
-    fn dump_preview() {
-        let g = Game::new(42);
-        let mut r = MapRenderer::new(&g.data);
-        r.rebuild_full(&g.data, &g.owner, &g.countries);
-        let mut out = format!("P6\n{} {}\n255\n", r.width, r.height).into_bytes();
-        let data = r.pixmap.data();
-        for px in data.chunks_exact(4) {
-            out.extend_from_slice(&px[0..3]);
-        }
-        std::fs::write("/tmp/opencode/map_preview.ppm", out).unwrap();
-    }
-
-    #[test]
-    fn incremental_update_returns_small_rects() {
-        let mut g = Game::new(999);
-        let de = g
-            .data
-            .countries
-            .iter()
-            .position(|c| c.code == "DE")
-            .unwrap();
-        let fr = g
-            .data
-            .countries
-            .iter()
-            .position(|c| c.code == "FR")
-            .unwrap();
-        let mut r = MapRenderer::new(&g.data);
-        r.rebuild_full(&g.data, &g.owner, &g.countries);
-        g.declare_war(de, fr);
-        let mut saw_front = false;
-        for _ in 0..200 {
-            g.tick_day();
-            let dirty = std::mem::take(&mut g.dirty_regions);
-            if !dirty.is_empty() {
-                for (min, max) in r.update(&g.data, &g.owner, &g.countries, &dirty) {
-                    assert!(max[0] <= r.width as usize && max[1] <= r.height as usize);
-                    let img = r.sub_image(min, max);
-                    assert_eq!(img.size, [max[0] - min[0], max[1] - min[1]]);
-                    assert!(
-                        (max[0] - min[0]) * (max[1] - min[1]) < (r.width * r.height / 4) as usize
-                    );
-                }
-            }
-            let fronts = g.front_views();
-            saw_front |= !fronts.is_empty();
-            for (min, max) in r.update_fronts(&g.data, &fronts) {
-                let img = r.front_sub_image(min, max);
-                assert_eq!(img.size, [max[0] - min[0], max[1] - min[1]]);
-            }
-        }
-        assert!(saw_front, "war should have produced a front");
-    }
 }

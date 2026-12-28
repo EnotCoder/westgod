@@ -565,6 +565,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
 name = "epaint"
 version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -706,6 +716,15 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "game"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2690,9 +2709,8 @@ name = "westgod"
 version = "0.1.0"
 dependencies = [
  "eframe",
- "serde",
- "serde_json",
- "tiny-skia",
+ "engine",
+ "game",
 ]
 
 [[package]]
