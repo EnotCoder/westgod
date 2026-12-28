@@ -51,8 +51,7 @@ pub(super) fn soldier_reveal(zoom: f32) -> f32 {
     if zoom < game::SOLDIER_MIN_ZOOM {
         return 0.0;
     }
-    let t = ((zoom - game::SOLDIER_MIN_ZOOM)
-        / (SOLDIER_REVEAL_END - game::SOLDIER_MIN_ZOOM))
+    let t = ((zoom - game::SOLDIER_MIN_ZOOM) / (SOLDIER_REVEAL_END - game::SOLDIER_MIN_ZOOM))
         .clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -258,7 +257,7 @@ impl App {
     pub(super) fn hint_text(&self) -> String {
         match self.tool {
             Tool::Cursor => {
-                "Клик — выбрать область · Колесо — масштаб (чёткие векторные границы при приближении) · Перетаскивание — сдвиг карты · H — только карта"
+                "Клик — выбрать область · Колесо — масштаб (резкие регионы и границы) · Перетаскивание — сдвиг карты · H — только карта"
                     .to_string()
             }
             Tool::Assign => match self.paint_target {
@@ -365,6 +364,55 @@ impl App {
         }
     }
 
+    pub(super) fn paint_vector_regions(
+        painter: &egui::Painter,
+        xf: &Xf,
+        data: &MapData,
+        owner: &[Option<usize>],
+        countries: &[Country],
+        clip: Rect,
+    ) {
+        let region_stroke = Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(8, 12, 20, 70));
+        for (rid, region) in data.regions.iter().enumerate() {
+            let b = region.bbox;
+            let min = xf.world_to_screen([b[0], b[1]]);
+            let max = xf.world_to_screen([b[2], b[3]]);
+            if !Rect::from_min_max(min, max).intersects(clip) {
+                continue;
+            }
+
+            let base = owner
+                .get(rid)
+                .copied()
+                .flatten()
+                .and_then(|cid| countries.get(cid))
+                .map_or([92.0, 100.0, 112.0], |country| country.color.map(f32::from));
+            let hval = ((rid as u32).wrapping_mul(2_654_435_761) >> 24) & 0xff;
+            let brightness = 0.93 + (hval as f32 / 255.0) * 0.10;
+            let fill = Color32::from_rgb(
+                (base[0] * brightness).clamp(0.0, 255.0) as u8,
+                (base[1] * brightness).clamp(0.0, 255.0) as u8,
+                (base[2] * brightness).clamp(0.0, 255.0) as u8,
+            );
+
+            for poly in &region.polys {
+                if poly.len() < 3 {
+                    continue;
+                }
+                let points = poly
+                    .iter()
+                    .map(|point| xf.world_to_screen(*point))
+                    .collect();
+                painter.add(Shape::Path(egui::epaint::PathShape {
+                    points,
+                    closed: true,
+                    fill,
+                    stroke: region_stroke.into(),
+                }));
+            }
+        }
+    }
+
     pub(super) fn draw_region_outline(
         painter: &egui::Painter,
         xf: &Xf,
@@ -385,7 +433,8 @@ impl App {
             if poly.len() < 3 {
                 continue;
             }
-            let pts: Vec<Pos2> = poly.iter().map(|p| xf.world_to_screen(*p)).collect();
+            let mut pts: Vec<Pos2> = poly.iter().map(|p| xf.world_to_screen(*p)).collect();
+            pts.push(pts[0]);
             painter.add(Shape::line(pts, stroke));
         }
     }
@@ -517,35 +566,34 @@ impl App {
         // one frame behind the input and its overlays.
         let xf = self.compute_xf(rect);
 
-        // Draw the baked map fills, then crisp vector borders/coast at zoomed-in
-        // views (so wheel zoom never magnifies rasterized outlines), plus front
-        // and coastline overlays. All share the same world-aligned rectangle.
+        // Keep the baked texture for the ocean, but redraw land and all borders
+        // as screen-space geometry so zooming never magnifies raster pixels.
         let dest = xf.map_rect(self.game.data.aspect);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         if let Some(tex) = &self.tex {
             painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
-        let vector_outlines = self.view_zoom >= VECTOR_BORDER_ZOOM;
-        if !vector_outlines {
-            if let Some(tex) = &self.border_tex {
-                painter.image(tex.id(), dest, uv, Color32::WHITE);
-            }
+        if self.view_zoom >= VECTOR_BORDER_ZOOM {
+            Self::paint_vector_regions(
+                &painter,
+                &xf,
+                &self.game.data,
+                &self.game.owner,
+                &self.game.countries,
+                rect,
+            );
         }
         if let Some(tex) = &self.front_tex {
             painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
-        if vector_outlines {
-            Self::paint_vector_borders(&painter, &xf, &self.game.data, &self.game.owner, rect);
-            Self::paint_vector_lines(
-                &painter,
-                &self.game.data.coast,
-                &xf,
-                rect,
-                Stroke::new(2.3_f32, Color32::from_rgba_unmultiplied(5, 10, 18, 245)),
-            );
-        } else if let Some(tex) = &self.coast_tex {
-            painter.image(tex.id(), dest, uv, Color32::WHITE);
-        }
+        Self::paint_vector_borders(&painter, &xf, &self.game.data, &self.game.owner, rect);
+        Self::paint_vector_lines(
+            &painter,
+            &self.game.data.coast,
+            &xf,
+            rect,
+            Stroke::new(2.3_f32, Color32::from_rgba_unmultiplied(5, 10, 18, 245)),
+        );
         paint_soldiers(
             &painter,
             &xf,
