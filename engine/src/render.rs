@@ -26,6 +26,8 @@ const SCALE: f32 = 1600.0;
 /// The map is rasterized once at this width, which keeps moderate zoom sharp
 /// while incremental updates remain cheap.
 pub const BASE_WIDTH: u32 = 1600;
+pub const RASTER_TILE_PIXELS: u32 = 256;
+pub const RASTER_TILE_PADDING: u32 = 16;
 
 pub struct MapRenderer {
     pub width: u32,
@@ -38,8 +40,7 @@ pub struct MapRenderer {
     /// Static transparent overlay with the dark coastline, drawn on top of the
     /// ownership layer so incremental region updates never damage it.
     coast_overlay: Pixmap,
-    /// Transparent layer with country borders. Kept separate from the fills so
-    /// zoomed-in views can replace it with crisp screen-space vector outlines.
+    /// Transparent layer with country borders, kept separate for incremental updates.
     border_overlay: Pixmap,
     /// Transparent layer with the in-progress front overlays. Kept separate so
     /// advancing fronts never force a repaint of region fills and borders.
@@ -162,6 +163,187 @@ fn ocean_background(width: u32, height: u32) -> Pixmap {
         }
     }
     background
+}
+
+fn tile_point(point: [f32; 2], origin: [f32; 2], scale: f32) -> Point {
+    Point::from_xy(
+        (point[0] - origin[0]) * scale + RASTER_TILE_PADDING as f32,
+        (point[1] - origin[1]) * scale + RASTER_TILE_PADDING as f32,
+    )
+}
+
+fn tile_polygons(polys: &[Vec<[f32; 2]>], origin: [f32; 2], scale: f32) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    let mut any = false;
+    for ring in polys {
+        if ring.len() < 3 {
+            continue;
+        }
+        pb.move_to(
+            (ring[0][0] - origin[0]) * scale + RASTER_TILE_PADDING as f32,
+            (ring[0][1] - origin[1]) * scale + RASTER_TILE_PADDING as f32,
+        );
+        for point in &ring[1..] {
+            let point = tile_point(*point, origin, scale);
+            pb.line_to(point.x, point.y);
+        }
+        pb.close();
+        any = true;
+    }
+    if any { pb.finish() } else { None }
+}
+
+fn tile_lines(lines: &[Vec<[f32; 2]>], origin: [f32; 2], scale: f32) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    let mut any = false;
+    for line in lines {
+        if line.len() < 2 {
+            continue;
+        }
+        let first = tile_point(line[0], origin, scale);
+        pb.move_to(first.x, first.y);
+        for point in &line[1..] {
+            let point = tile_point(*point, origin, scale);
+            pb.line_to(point.x, point.y);
+        }
+        any = true;
+    }
+    if any { pb.finish() } else { None }
+}
+
+fn tile_intersects_bbox(origin: [f32; 2], size: f32, bbox: [f32; 4]) -> bool {
+    let pad = size * RASTER_TILE_PADDING as f32 / RASTER_TILE_PIXELS as f32;
+    bbox[2] >= origin[0] - pad
+        && bbox[0] <= origin[0] + size + pad
+        && bbox[3] >= origin[1] - pad
+        && bbox[1] <= origin[1] + size + pad
+}
+
+fn tile_intersects_line(line: &[[f32; 2]], origin: [f32; 2], size: f32) -> bool {
+    let Some(first) = line.first() else {
+        return false;
+    };
+    let mut bbox = [first[0], first[1], first[0], first[1]];
+    for point in &line[1..] {
+        bbox[0] = bbox[0].min(point[0]);
+        bbox[1] = bbox[1].min(point[1]);
+        bbox[2] = bbox[2].max(point[0]);
+        bbox[3] = bbox[3].max(point[1]);
+    }
+    tile_intersects_bbox(origin, size, bbox)
+}
+
+/// Rasterize one map-space tile at the requested zoom density. Land fills and
+/// their outlines share a single pixel grid, preventing seams between layers.
+pub fn render_tile<C: CountryColor>(
+    data: &MapData,
+    owner: &[Option<usize>],
+    countries: &[C],
+    origin: [f32; 2],
+    world_size: f32,
+    screen_scale: f32,
+) -> ColorImage {
+    let tile_size = RASTER_TILE_PIXELS + RASTER_TILE_PADDING * 2;
+    let mut pixmap = Pixmap::new(tile_size, tile_size).expect("failed to allocate map raster tile");
+    let scale = RASTER_TILE_PIXELS as f32 / world_size;
+    let pixels_per_point = scale / screen_scale.max(f32::EPSILON);
+    let tile_min = RASTER_TILE_PADDING as f32;
+    let mut background_paint = Paint::default();
+    if let Some(shader) = LinearGradient::new(
+        Point::from_xy(tile_size as f32 * 0.5, tile_min - origin[1] * scale),
+        Point::from_xy(tile_size as f32 * 0.5, tile_min + (1.0 - origin[1]) * scale),
+        vec![
+            GradientStop::new(0.0, Color::from_rgba8(12, 30, 50, 255)),
+            GradientStop::new(0.55, Color::from_rgba8(9, 24, 42, 255)),
+            GradientStop::new(1.0, Color::from_rgba8(6, 16, 30, 255)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        background_paint.shader = shader;
+    }
+    let fill_rect = Rect::from_xywh(0.0, 0.0, tile_size as f32, tile_size as f32)
+        .expect("valid raster tile bounds");
+    pixmap.fill_rect(fill_rect, &background_paint, Transform::identity(), None);
+
+    let mut glow_paint = Paint::default();
+    glow_paint.set_color(Color::from_rgba8(80, 160, 255, 26));
+    glow_paint.anti_alias = true;
+    let coast_glow = Stroke {
+        width: 9.0 * pixels_per_point,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Default::default()
+    };
+    let coast_paths: Vec<Path> = data
+        .coast
+        .iter()
+        .filter(|line| tile_intersects_line(line, origin, world_size))
+        .filter_map(|line| tile_lines(std::slice::from_ref(line), origin, scale))
+        .collect();
+    for path in &coast_paths {
+        pixmap.stroke_path(path, &glow_paint, &coast_glow, Transform::identity(), None);
+    }
+
+    let (thin_paint, thin_stroke) = thin_stroke_base(pixels_per_point);
+    let mut fill_paint = Paint::default();
+    fill_paint.anti_alias = true;
+    for (rid, region) in data.regions.iter().enumerate() {
+        if !tile_intersects_bbox(origin, world_size, region.bbox) {
+            continue;
+        }
+        let path = match tile_polygons(&region.polys, origin, scale) {
+            Some(path) => path,
+            None => continue,
+        };
+        let region_owner = owner.get(rid).copied().flatten();
+        fill_paint.set_color(region_color(region_owner, rid, countries));
+        pixmap.fill_path(
+            &path,
+            &fill_paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+        pixmap.stroke_path(
+            &path,
+            &thin_paint,
+            &thin_stroke,
+            Transform::identity(),
+            None,
+        );
+    }
+
+    let (border_paint, border_stroke) = border_stroke_base(2.4 * pixels_per_point);
+    for border in &data.borders {
+        if !tile_intersects_bbox(origin, world_size, border.bbox)
+            || owner.get(border.a) == owner.get(border.b)
+        {
+            continue;
+        }
+        if let Some(path) = tile_lines(&border.lines, origin, scale) {
+            pixmap.stroke_path(
+                &path,
+                &border_paint,
+                &border_stroke,
+                Transform::identity(),
+                None,
+            );
+        }
+    }
+
+    let (coast_paint, coast_stroke) = border_stroke_base(2.3 * pixels_per_point);
+    for path in &coast_paths {
+        pixmap.stroke_path(
+            path,
+            &coast_paint,
+            &coast_stroke,
+            Transform::identity(),
+            None,
+        );
+    }
+
+    ColorImage::from_rgba_premultiplied([tile_size as usize, tile_size as usize], pixmap.data())
 }
 
 /// Extent of a region along `dir`, in world (0..1) coordinates.

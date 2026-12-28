@@ -17,7 +17,6 @@ fn main() -> eframe::Result {
     res
 }
 
-
 mod map;
 mod menu;
 mod panels;
@@ -69,9 +68,23 @@ struct Flash {
     start: f64,
 }
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct MapTileKey {
+    level: u8,
+    x: i32,
+    y: i32,
+}
+
+struct CachedMapTile {
+    texture: TextureHandle,
+    last_used: u64,
+}
+
 pub struct App {
     game: Game,
     renderer: MapRenderer,
+    map_tiles: HashMap<MapTileKey, CachedMapTile>,
+    map_tile_clock: u64,
     tex: Option<TextureHandle>,
     border_tex: Option<TextureHandle>,
     coast_tex: Option<TextureHandle>,
@@ -230,6 +243,8 @@ impl App {
             rendered_front_key: 0,
             game,
             renderer,
+            map_tiles: HashMap::new(),
+            map_tile_clock: 0,
             tex: Some(tex),
             border_tex: Some(border_tex),
             coast_tex: Some(coast_tex),
@@ -530,6 +545,7 @@ impl App {
 
         // Full repaint on startup and after reset.
         if self.rendered_version == 0 {
+            self.map_tiles.clear();
             self.game.dirty_regions.clear();
             self.renderer
                 .rebuild_full(&self.game.data, &self.game.owner, &self.game.countries);
@@ -544,6 +560,7 @@ impl App {
 
         let dirty = std::mem::take(&mut self.game.dirty_regions);
         if !dirty.is_empty() {
+            self.map_tiles.clear();
             let rects = self.renderer.update(
                 &self.game.data,
                 &self.game.owner,
@@ -721,11 +738,11 @@ pub fn color_from_hex(s: &str) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::map::{
-        SOLDIER_REVEAL_END, VECTOR_BORDER_ZOOM, paint_soldiers, soldier_position, soldier_reveal,
+        RASTER_TILE_ZOOM, SOLDIER_REVEAL_END, paint_soldiers, soldier_position, soldier_reveal,
     };
     use super::*;
-    use game::{Country, Soldier, SoldierSide};
     use eframe::egui::{Context, LayerId, RawInput};
+    use game::{Country, Soldier, SoldierSide};
 
     fn sample_country(color: [u8; 3]) -> Country {
         Country {
@@ -820,14 +837,14 @@ mod tests {
     }
 
     #[test]
-    fn vector_borders_are_viewport_culled() {
+    fn overview_vector_borders_are_viewport_culled() {
         let game = Game::new(42);
         let ctx = Context::default();
         let mut raw = RawInput::default();
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 820.0));
         raw.screen_rect = Some(screen);
         let aspect = game.data.aspect;
-        let zoom = VECTOR_BORDER_ZOOM;
+        let zoom = RASTER_TILE_ZOOM;
         let scale = ((1200.0 - 32.0) / aspect).min(820.0 - 32.0) * zoom;
         let origin = pos2(600.0 - aspect * 0.5 * scale, 410.0 - 0.5 * scale);
         let xf = Xf { origin, scale };
@@ -848,6 +865,63 @@ mod tests {
     }
 
     #[test]
+    fn raster_tile_has_expected_size_and_renders_land_fill() {
+        let game = Game::new(42);
+        let (rid, label) = game
+            .data
+            .regions
+            .iter()
+            .enumerate()
+            .find_map(|(rid, region)| {
+                (game.owner[rid].is_some()
+                    && engine::data::region_at(&game.data, region.label[0], region.label[1])
+                        == Some(rid))
+                .then_some((rid, region.label))
+            })
+            .expect("map should contain an owned region with an interior label");
+        let world_size = 0.25;
+        let origin = [
+            (label[0] / world_size).floor() * world_size,
+            (label[1] / world_size).floor() * world_size,
+        ];
+        let image = engine::render::render_tile(
+            &game.data,
+            &game.owner,
+            &game.countries,
+            origin,
+            world_size,
+            1024.0,
+        );
+        let side =
+            (engine::render::RASTER_TILE_PIXELS + engine::render::RASTER_TILE_PADDING * 2) as usize;
+        assert_eq!(image.size, [side, side]);
+
+        let country = &game.countries[game.owner[rid].unwrap()];
+        let variation = ((rid as u32).wrapping_mul(2_654_435_761) >> 24) & 0xff;
+        let brightness = 0.93 + variation as f32 / 255.0 * 0.10;
+        let expected = country
+            .color
+            .map(|channel| (channel as f32 * brightness) as u8);
+        let px =
+            (engine::render::RASTER_TILE_PADDING as f32 + (label[0] - origin[0]) * 1024.0) as usize;
+        let py =
+            (engine::render::RASTER_TILE_PADDING as f32 + (label[1] - origin[1]) * 1024.0) as usize;
+        let matching_pixels = (py.saturating_sub(2)..=(py + 2).min(side - 1))
+            .flat_map(|y| (px.saturating_sub(2)..=(px + 2).min(side - 1)).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let color = image.pixels[y * side + x];
+                color.r().abs_diff(expected[0]) <= 2
+                    && color.g().abs_diff(expected[1]) <= 2
+                    && color.b().abs_diff(expected[2]) <= 2
+            })
+            .count();
+        assert!(
+            matching_pixels > 0,
+            "tile should contain the owner's land color"
+        );
+    }
+
+    #[test]
     fn soldier_positions_interpolate_between_simulation_days() {
         let mut s = sample_soldier(0, SoldierSide::Attacker, [0.0, 0.0]);
         s.prev_pos = [0.10, 0.20];
@@ -862,7 +936,6 @@ mod tests {
         assert_eq!(soldier_position(&s, -1.0), a);
         assert_eq!(soldier_position(&s, 2.0), c);
     }
-
 
     #[test]
     fn dump_preview() {
