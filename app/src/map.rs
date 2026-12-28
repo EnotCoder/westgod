@@ -1,12 +1,11 @@
-//! Map viewport: coordinate transform, input, raster tiles and labels.
+//! Map viewport: coordinate transform, input, pixel-art map and labels.
 
 use eframe::egui::{
     self, Color32, CursorIcon, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
 };
 
-use super::{ACCENT, App, MapTileKey, TEXT, TEXT_DIM, Tool};
-use engine::data::{MapData, RegionDef, region_at};
-use engine::render::{RASTER_TILE_PADDING, RASTER_TILE_PIXELS, render_tile};
+use super::{ACCENT, App, TEXT, TEXT_DIM, Tool};
+use engine::data::{RegionDef, region_at};
 use game::{Country, EventKind, Soldier, SoldierSide};
 
 #[derive(Clone, Copy)]
@@ -42,8 +41,6 @@ pub(super) struct PointerDrag {
 }
 
 pub(super) const SOLDIER_REVEAL_END: f32 = 2.45;
-/// Switch to zoom-adaptive tiles before the base texture becomes visibly soft.
-pub(super) const RASTER_TILE_ZOOM: f32 = 1.9;
 
 /// Soldier dots stay hidden on the wide political map and fade in only once
 /// the player zooms into the region.
@@ -117,109 +114,6 @@ pub(super) fn paint_soldiers(
 }
 
 impl App {
-    fn paint_raster_tiles(
-        &mut self,
-        painter: &egui::Painter,
-        ctx: &egui::Context,
-        xf: &Xf,
-        clip: Rect,
-    ) {
-        const BASE_TILE_WORLD_SIZE: f32 = 0.25;
-        const MAX_CACHED_TILES: usize = 128;
-
-        let tile_clip = clip.intersect(xf.map_rect(self.game.data.aspect));
-        if tile_clip.width() <= 0.0 || tile_clip.height() <= 0.0 {
-            return;
-        }
-
-        let pixels_per_world = xf.scale * ctx.pixels_per_point();
-        let base_pixels_per_world = RASTER_TILE_PIXELS as f32 / BASE_TILE_WORLD_SIZE;
-        let level = (pixels_per_world / base_pixels_per_world)
-            .log2()
-            .ceil()
-            .clamp(0.0, 8.0) as u8;
-        let world_size = BASE_TILE_WORLD_SIZE / 2.0_f32.powi(level as i32);
-        let world_min = xf.screen_to_world(tile_clip.min);
-        let world_max = xf.screen_to_world(tile_clip.max);
-        let max_tile_x = (self.game.data.aspect / world_size).ceil() as i32 - 1;
-        let max_tile_y = (1.0 / world_size).ceil() as i32 - 1;
-        let x0 = ((world_min[0] / world_size).floor() as i32).max(0);
-        let y0 = ((world_min[1] / world_size).floor() as i32).max(0);
-        let x1 = ((world_max[0] / world_size).floor() as i32).min(max_tile_x);
-        let y1 = ((world_max[1] / world_size).floor() as i32).min(max_tile_y);
-        if x0 > x1 || y0 > y1 {
-            return;
-        }
-
-        let mut visible = Vec::new();
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                visible.push(MapTileKey { level, x, y });
-            }
-        }
-
-        self.map_tile_clock = self.map_tile_clock.wrapping_add(1);
-        let frame = self.map_tile_clock;
-        let tile_painter = painter.with_clip_rect(tile_clip);
-        for key in visible.iter().copied() {
-            if let Some(tile) = self.map_tiles.get_mut(&key) {
-                tile.last_used = frame;
-                continue;
-            }
-
-            if self.map_tiles.len() >= MAX_CACHED_TILES {
-                let oldest = self
-                    .map_tiles
-                    .iter()
-                    .filter(|(candidate, _)| !visible.contains(candidate))
-                    .min_by_key(|(_, tile)| tile.last_used)
-                    .map(|(key, _)| *key);
-                if let Some(oldest) = oldest {
-                    self.map_tiles.remove(&oldest);
-                }
-            }
-
-            let origin = [key.x as f32 * world_size, key.y as f32 * world_size];
-            let image = render_tile(
-                &self.game.data,
-                &self.game.owner,
-                &self.game.countries,
-                origin,
-                world_size,
-                xf.scale,
-            );
-            let texture = ctx.load_texture(
-                format!("map-tile-{}-{}-{}", key.level, key.x, key.y),
-                image,
-                egui::TextureOptions::LINEAR,
-            );
-            self.map_tiles.insert(
-                key,
-                super::CachedMapTile {
-                    texture,
-                    last_used: frame,
-                },
-            );
-        }
-
-        let padding_uv =
-            RASTER_TILE_PADDING as f32 / (RASTER_TILE_PIXELS + 2 * RASTER_TILE_PADDING) as f32;
-        let uv = Rect::from_min_max(
-            pos2(padding_uv, padding_uv),
-            pos2(1.0 - padding_uv, 1.0 - padding_uv),
-        );
-        for key in visible {
-            if let Some(tile) = self.map_tiles.get(&key) {
-                let origin = [key.x as f32 * world_size, key.y as f32 * world_size];
-                let dest = Rect::from_min_max(
-                    xf.world_to_screen(origin),
-                    xf.world_to_screen([origin[0] + world_size, origin[1] + world_size]),
-                );
-                tile_painter.image(tile.texture.id(), dest, uv, Color32::WHITE);
-            }
-        }
-    }
-
     pub(super) fn paint_at(&mut self, pos: Pos2, xf: &Xf) {
         let w = xf.screen_to_world(pos);
         let Some(rid) = region_at(&self.game.data, w[0], w[1]) else {
@@ -392,81 +286,6 @@ impl App {
         }
     }
 
-    pub(super) fn paint_vector_lines(
-        painter: &egui::Painter,
-        lines: &[Vec<[f32; 2]>],
-        xf: &Xf,
-        clip: Rect,
-        stroke: Stroke,
-    ) {
-        let min = xf.screen_to_world(clip.min);
-        let max = xf.screen_to_world(clip.max);
-        let margin = stroke.width / xf.scale + 0.003;
-        let (wx0, wy0) = (min[0] - margin, min[1] - margin);
-        let (wx1, wy1) = (max[0] + margin, max[1] + margin);
-        Self::paint_vector_lines_in_bounds(painter, lines, xf, [wx0, wy0, wx1, wy1], stroke);
-    }
-
-    /// Draw viewport-culled polylines in screen space, given the visible world
-    /// bounds `[x0, y0, x1, y1]` (including a stroke-width margin).
-    fn paint_vector_lines_in_bounds(
-        painter: &egui::Painter,
-        lines: &[Vec<[f32; 2]>],
-        xf: &Xf,
-        [wx0, wy0, wx1, wy1]: [f32; 4],
-        stroke: Stroke,
-    ) {
-        let mut chunk: Vec<Pos2> = Vec::new();
-        for line in lines {
-            for pair in line.windows(2) {
-                let (a, b) = (pair[0], pair[1]);
-                let visible = a[0].max(b[0]) >= wx0
-                    && a[0].min(b[0]) <= wx1
-                    && a[1].max(b[1]) >= wy0
-                    && a[1].min(b[1]) <= wy1;
-                if visible {
-                    if chunk.is_empty() {
-                        chunk.push(xf.world_to_screen(a));
-                    }
-                    chunk.push(xf.world_to_screen(b));
-                } else if !chunk.is_empty() {
-                    painter.add(Shape::line(std::mem::take(&mut chunk), stroke));
-                }
-            }
-            if !chunk.is_empty() {
-                painter.add(Shape::line(std::mem::take(&mut chunk), stroke));
-            }
-        }
-    }
-
-    pub(super) fn paint_vector_borders(
-        painter: &egui::Painter,
-        xf: &Xf,
-        data: &MapData,
-        owner: &[Option<usize>],
-        clip: Rect,
-    ) {
-        let stroke = Stroke::new(2.4_f32, Color32::from_rgba_unmultiplied(6, 10, 18, 235));
-        let min = xf.screen_to_world(clip.min);
-        let max = xf.screen_to_world(clip.max);
-        let margin = stroke.width / xf.scale + 0.003;
-        let bounds = [
-            min[0] - margin,
-            min[1] - margin,
-            max[0] + margin,
-            max[1] + margin,
-        ];
-        for border in &data.borders {
-            let b = border.bbox;
-            if b[2] < bounds[0] || b[0] > bounds[2] || b[3] < bounds[1] || b[1] > bounds[3] {
-                continue;
-            }
-            if owner[border.a] != owner[border.b] {
-                Self::paint_vector_lines_in_bounds(painter, &border.lines, xf, bounds, stroke);
-            }
-        }
-    }
-
     pub(super) fn draw_region_outline(
         painter: &egui::Painter,
         xf: &Xf,
@@ -620,29 +439,20 @@ impl App {
         // one frame behind the input and its overlays.
         let xf = self.compute_xf(rect);
 
-        // Use the baked map at overview zoom and zoom-adaptive tiles up close.
+        // Nearest-neighbor raster layers intentionally scale as crisp pixels.
         let dest = xf.map_rect(self.game.data.aspect);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        if self.view_zoom >= RASTER_TILE_ZOOM {
-            self.paint_raster_tiles(&painter, &ctx, &xf, rect);
-            if let Some(tex) = &self.front_tex {
-                painter.image(tex.id(), dest, uv, Color32::WHITE);
-            }
-        } else {
-            if let Some(tex) = &self.tex {
-                painter.image(tex.id(), dest, uv, Color32::WHITE);
-            }
-            if let Some(tex) = &self.front_tex {
-                painter.image(tex.id(), dest, uv, Color32::WHITE);
-            }
-            Self::paint_vector_borders(&painter, &xf, &self.game.data, &self.game.owner, rect);
-            Self::paint_vector_lines(
-                &painter,
-                &self.game.data.coast,
-                &xf,
-                rect,
-                Stroke::new(2.3_f32, Color32::from_rgba_unmultiplied(5, 10, 18, 245)),
-            );
+        if let Some(tex) = &self.tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.front_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.border_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.coast_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
         paint_soldiers(
             &painter,
