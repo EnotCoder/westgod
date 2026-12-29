@@ -1641,7 +1641,7 @@ mod tests {
     fn map_loads_with_regions_and_adjacency() {
         let g = Game::new(42);
         assert!(
-            g.data.regions.len() > 400 && g.data.regions.len() < 800,
+            g.data.regions.len() > 800 && g.data.regions.len() < 1400,
             "regions should be rebalanced to a moderate count"
         );
         assert_eq!(g.data.countries.len(), 62);

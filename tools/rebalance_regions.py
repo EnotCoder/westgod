@@ -27,7 +27,7 @@ from shapely.strtree import STRtree
 # The map is partitioned into roughly this many regions in total. A country
 # gets around `country_area / (total_map_area / TARGET_TOTAL_REGIONS)`
 # regions, with smaller countries keeping at least one.
-TARGET_TOTAL_REGIONS = 500
+TARGET_TOTAL_REGIONS = 1045
 
 # Region names asserted by tests or used by scenario metadata. Keeping these
 # original regions untouched preserves named historical locations and the
@@ -220,8 +220,8 @@ def label_of_polys(polys):
 
 def value_from_area(area):
     # Same value curve as tools/prepare_data.py. Map units are normalized to
-    # height 1; `area * 25_000_000` approximates km^2 on this map.
-    km2 = area * 25_000_000.0
+    # height 1; `area * 30_000_000` matches the original map's value scale.
+    km2 = area * 30_000_000.0
     return int(min(9, max(1, round(1 + 2 * math.log(1 + km2 / 20000.0)))))
 
 
@@ -282,17 +282,16 @@ def rebalance(data, scenario, target_total=TARGET_TOTAL_REGIONS):
         country_area = sum(old_areas[r] for r in rids)
         protected_ids = [r for r in rids if old_regions[r]["name"] in protected]
         free_ids = [r for r in rids if old_regions[r]["name"] not in protected]
-        protected_area = sum(old_areas[r] for r in protected_ids)
-        free_area = max(0.0, country_area - protected_area)
 
-        # Number of new regions depends on territory area; protected regions
-        # stay as fixed historical anchors and the rest is sized by area too.
+        # The country's total number of regions follows its area. Protected
+        # regions stay as fixed historical anchors, and the free territory is
+        # split into the remaining count so their larger old size does not
+        # make the country under-represented.
+        target_n = max(1, round(country_area / unit))
         if free_ids:
-            free_k = max(1, round(free_area / unit))
+            free_k = max(1, target_n - len(protected_ids))
         else:
             free_k = 0
-        if not protected_ids:
-            free_k = max(1, round(country_area / unit))
 
         country_new = [dict(old_regions[rid]) for rid in protected_ids]
 
