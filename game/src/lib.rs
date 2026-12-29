@@ -252,6 +252,11 @@ pub struct Game {
     pub rng: Rng,
     pub next_country_num: u32,
     pub ai_wars: bool,
+    /// Total geographic area of the whole map and the area of one average
+    /// region, used to measure a country's territory by physical area rather
+    /// than by how many administrative regions it happens to contain.
+    pub map_area: f64,
+    pub region_area_unit: f64,
     pub map_version: u64,
     /// Changes on every ownership change. In-progress fronts are repainted
     /// separately while a war is active.
@@ -280,6 +285,12 @@ impl Game {
             initial_wars,
         } = setup;
         let n = data.countries.len();
+        let map_area: f64 = data.regions.iter().map(|r| r.area as f64).sum();
+        let region_area_unit = if data.regions.is_empty() {
+            0.0
+        } else {
+            map_area / data.regions.len() as f64
+        };
         let owner: Vec<Option<usize>> = data.regions.iter().map(|r| Some(r.country)).collect();
         let mut owned = vec![Vec::new(); n];
         for (rid, o) in owner.iter().enumerate() {
@@ -344,6 +355,8 @@ impl Game {
             rng: Rng::new(seed),
             next_country_num: 1,
             ai_wars: false,
+            map_area,
+            region_area_unit,
             map_version: 1,
             visual_version: 1,
             pending_captures: Vec::new(),
@@ -472,6 +485,35 @@ impl Game {
         self.owned.get(cid).map_or(0, |v| v.len())
     }
 
+    /// Geographic area of a country's currently owned regions, in map units.
+    pub fn country_area(&self, cid: usize) -> f64 {
+        self.owned.get(cid).map_or(0.0, |v| {
+            v.iter()
+                .map(|&rid| self.data.regions[rid].area as f64)
+                .sum()
+        })
+    }
+
+    /// Territory measured in "average region" area units. Unlike a plain
+    /// region count this does not reward countries split into many small
+    /// administrative units.
+    pub fn territory_units(&self, cid: usize) -> f64 {
+        if self.region_area_unit > 0.0 {
+            self.country_area(cid) / self.region_area_unit
+        } else {
+            self.region_count(cid) as f64
+        }
+    }
+
+    /// Share of the whole map's land area, in percent.
+    pub fn country_area_share(&self, cid: usize) -> f64 {
+        if self.map_area > 0.0 {
+            self.country_area(cid) / self.map_area * 100.0
+        } else {
+            0.0
+        }
+    }
+
     pub fn total_value(&self, cid: usize) -> f64 {
         self.owned.get(cid).map_or(0.0, |v| {
             v.iter()
@@ -482,7 +524,7 @@ impl Game {
 
     /// Maximum standing army a country can support with its current lands.
     pub fn max_army(&self, cid: usize) -> f64 {
-        20.0 + self.total_value(cid) * 3.5 + self.owned[cid].len() as f64 * 1.5
+        20.0 + self.total_value(cid) * 3.5 + self.territory_units(cid) * 1.5
     }
 
     /// How many soldiers a country raises per day. Growth has diminishing
@@ -492,8 +534,8 @@ impl Game {
             return 0.0;
         }
         let tv = self.total_value(cid);
-        let regions = self.owned[cid].len() as f64;
-        (0.5 + tv.sqrt() * 0.30 + regions.sqrt() * 0.22)
+        let territory = self.territory_units(cid);
+        (0.5 + tv.sqrt() * 0.30 + territory.sqrt() * 0.22)
             * self.countries[cid].ideology.army_growth_mult()
     }
 
@@ -1020,9 +1062,9 @@ impl Game {
         // Regional resistance: valuable/large regions, capitals and the last
         // few regions of a cornered country defend much harder.
         let region_def = self.region_defense(target);
-        let remaining = self.owned[def].len();
-        let last_stand = if remaining <= 6 {
-            (7 - remaining) as f64 * 0.07
+        let remaining = self.territory_units(def);
+        let last_stand = if remaining <= 6.0 {
+            (7.0 - remaining) * 0.07
         } else {
             0.0
         };
@@ -1035,7 +1077,7 @@ impl Game {
 
         // Overextension and distance from the capital reduce attacker supply.
         let overextension =
-            (1.0 - (self.owned[att].len().saturating_sub(10) as f64) * 0.012).clamp(0.68, 1.0);
+            (1.0 - (self.territory_units(att) - 10.0).max(0.0) * 0.012).clamp(0.68, 1.0);
         let supply = match self.countries[att].capital_pos {
             Some(cp) => {
                 let lp = self.data.regions[target].label;
@@ -1717,12 +1759,13 @@ mod tests {
 
     #[test]
     fn war_leads_to_captures_and_elimination() {
-        let mut g = Game::new(12345);
-        let (a, b, _) = find_pair_sharing_border(&g);
+        let mut g = Game::new_scenario(12345, Scenario::Modern2022);
+        let a = country_id(&g, "FR");
+        let b = country_id(&g, "DE");
         assert!(g.declare_war(a, b));
         assert!(!g.declare_war(a, b));
         let v0 = g.map_version;
-        for _ in 0..200 {
+        for _ in 0..120 {
             g.tick_day();
         }
         assert!(g.map_version > v0, "war produced no captures");
@@ -1753,8 +1796,9 @@ mod tests {
 
     #[test]
     fn capture_progress_is_gradual() {
-        let mut g = Game::new(2024);
-        let (a, b, _) = find_pair_sharing_border(&g);
+        let mut g = Game::new_scenario(2024, Scenario::Modern2022);
+        let a = country_id(&g, "FR");
+        let b = country_id(&g, "DE");
         assert!(g.declare_war(a, b));
         g.tick_day();
         let war = g.wars.values().next().expect("war should exist");
@@ -1770,6 +1814,34 @@ mod tests {
             war.fronts.iter().all(|f| f.progress < 1.0),
             "no region should fall in one day"
         );
+    }
+
+    #[test]
+    fn territory_is_measured_by_country_area_not_region_count() {
+        let mut g = Game::new(42);
+        assert!(g.data.regions.iter().all(|r| r.area > 0.0));
+        let fr = country_id(&g, "FR");
+        let de = country_id(&g, "DE");
+        assert!(g.country_area(fr) > g.country_area(de));
+        assert!(g.territory_units(fr) > g.territory_units(de));
+        let share = g.country_area(fr) / g.map_area * 100.0;
+        assert!((g.country_area_share(fr) - share).abs() < 1e-9);
+        let expected_max = 20.0 + g.total_value(de) * 3.5 + g.territory_units(de) * 1.5;
+        assert!((g.max_army(de) - expected_max).abs() < 1e-9);
+
+        // A single huge region must count as more than one average region.
+        let big = g
+            .data
+            .regions
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.area.total_cmp(&b.1.area))
+            .unwrap()
+            .0;
+        let cid = g.new_country_from_region(big).unwrap();
+        assert_eq!(g.region_count(cid), 1);
+        assert!(g.territory_units(cid) > 1.0);
+        assert!((g.country_area(cid) - g.data.regions[big].area as f64).abs() < 1e-9);
     }
 
     #[test]

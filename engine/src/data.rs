@@ -8,6 +8,9 @@ pub struct RegionDef {
     pub bbox: [f32; 4],
     pub polys: Vec<Vec<[f32; 2]>>,
     pub country: usize,
+    /// Approximate geographic area in map units (sum of ring areas), filled at load time.
+    #[serde(skip)]
+    pub area: f32,
 }
 
 #[derive(Deserialize, Clone)]
@@ -106,11 +109,28 @@ pub fn load_map() -> MapData {
     for border in &mut data.borders {
         border.compute_bbox();
     }
+    for region in &mut data.regions {
+        region.area = region.polys.iter().map(|ring| ring_area(ring)).sum::<f32>();
+    }
     let (land_adj, sea_adj) = compute_links(&data);
     data.land_adj = land_adj;
     data.sea_adj = sea_adj;
     data.grid = build_grid(&data);
     data
+}
+
+/// Absolute area of a polygon ring using the shoelace formula.
+fn ring_area(ring: &[[f32; 2]]) -> f32 {
+    if ring.len() < 3 {
+        return 0.0;
+    }
+    let mut twice = 0.0_f64;
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[(i + 1) % ring.len()];
+        twice += a[0] as f64 * b[1] as f64 - b[0] as f64 * a[1] as f64;
+    }
+    (twice * 0.5).abs() as f32
 }
 
 /// Distance between two points.

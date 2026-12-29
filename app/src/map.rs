@@ -199,8 +199,8 @@ impl VectorOverlay {
         owner: &[Option<usize>],
         zoom: f32,
     ) {
-        let width = 1.55 + 0.22 * (zoom - 1.0).clamp(0.0, 8.0);
-        let stroke = Stroke::new(width, Color32::from_rgba_unmultiplied(6, 10, 18, 235));
+        let width = 2.2 + 0.28 * (zoom - 1.0).clamp(0.0, 8.0);
+        let stroke = Stroke::new(width, Color32::from_rgba_unmultiplied(6, 10, 18, 242));
         let pad = width + 2.0;
         for chain in &self.borders {
             if owner.get(chain.a).copied().flatten() == owner.get(chain.b).copied().flatten() {
@@ -221,7 +221,7 @@ impl VectorOverlay {
     /// Paint the coastline with the same vector treatment so a country's
     /// sea-facing outline is smooth as well.
     pub(super) fn paint_coast(&self, painter: &egui::Painter, xf: &Xf, clip: Rect, zoom: f32) {
-        let width = 1.3 + 0.16 * (zoom - 1.0).clamp(0.0, 8.0);
+        let width = 1.9 + 0.22 * (zoom - 1.0).clamp(0.0, 8.0);
         let stroke = Stroke::new(width, Color32::from_rgba_unmultiplied(5, 10, 18, 245));
         let pad = width + 2.0;
         for chain in &self.coast {
@@ -437,15 +437,21 @@ impl App {
                 return lp;
             }
         }
-        let cnt = owned.len().max(1) as f32;
         let mut x = 0.0f32;
         let mut y = 0.0f32;
+        let mut weight = 0.0f32;
         for &rid in owned {
-            let l = self.game.data.regions[rid].label;
-            x += l[0];
-            y += l[1];
+            let r = &self.game.data.regions[rid];
+            let w = r.area.max(1e-7);
+            x += r.label[0] * w;
+            y += r.label[1] * w;
+            weight += w;
         }
-        let avg = [x / cnt, y / cnt];
+        let avg = if weight > 0.0 {
+            [x / weight, y / weight]
+        } else {
+            [0.5, 0.5]
+        };
         if self.owns_world_point(cid, avg) {
             return avg;
         }
@@ -885,12 +891,12 @@ impl App {
                 continue;
             }
             let owned = &self.game.owned[cid];
-            let n = owned.len();
-            if n == 0 {
+            if owned.is_empty() {
                 continue;
             }
+            let territory = self.game.territory_units(cid);
             let selected = self.selected_country == Some(cid);
-            let font_size = if n >= 12 {
+            let font_size = if territory >= 12.0 {
                 label_size + 1.5
             } else {
                 label_size
@@ -917,7 +923,7 @@ impl App {
             let bh = max_y - min_y;
             // Hide labels that do not fit their territory unless zoomed or selected.
             if !selected {
-                if n < 3 && zoom < 2.2 {
+                if territory < 3.0 && zoom < 2.2 {
                     continue;
                 }
                 if bw < tw * 0.82 || bh < th * 1.35 {
@@ -1002,8 +1008,11 @@ impl App {
         capitals.sort_by(|&a, &b| {
             let sa = (Some(a) == self.selected_country) as u8;
             let sb = (Some(b) == self.selected_country) as u8;
-            sb.cmp(&sa)
-                .then_with(|| self.game.owned[b].len().cmp(&self.game.owned[a].len()))
+            sb.cmp(&sa).then_with(|| {
+                self.game
+                    .country_area(b)
+                    .total_cmp(&self.game.country_area(a))
+            })
         });
 
         // Markers first, so every living capital is visible even if its label is hidden.

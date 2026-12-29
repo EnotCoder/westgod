@@ -237,12 +237,12 @@ impl App {
                     cb.alive
                         .cmp(&ca.alive)
                         .then_with(|| cb.alive.cmp(&ca.alive))
-                        .then_with(|| game.owned[b].len().cmp(&game.owned[a].len()))
+                        .then_with(|| game.country_area(b).total_cmp(&game.country_area(a)))
                         .then_with(|| ca.name.cmp(&cb.name))
                 });
                 for cid in ids {
                     let c = &game.countries[cid];
-                    let n = game.owned[cid].len();
+                    let area_share = game.country_area_share(cid);
                     let army = c.army.round() as i64;
                     let alive = c.alive;
                     let at_war = alive && game.wars.keys().any(|&(a, b)| a == cid || b == cid);
@@ -253,7 +253,12 @@ impl App {
                     };
                     let name = c.name.clone();
                     let sub = if alive {
-                        format!("{} · {} обл. · {}", c.ideology.short_label(), n, army)
+                        format!(
+                            "{} · {:.1}% земли · {}",
+                            c.ideology.short_label(),
+                            area_share,
+                            army
+                        )
                     } else {
                         "уничтожено".to_string()
                     };
@@ -506,7 +511,7 @@ impl App {
     fn country_panel(&mut self, ui: &mut egui::Ui, cid: usize) {
         let c = self.game.countries[cid].clone();
         let col = Color32::from_rgb(c.color[0], c.color[1], c.color[2]);
-        let n = self.game.region_count(cid);
+        let area_share = self.game.country_area_share(cid);
         let tv = self.game.total_value(cid);
         let max_army = self.game.max_army(cid);
         let wars: Vec<(usize, usize)> = self
@@ -558,8 +563,12 @@ impl App {
             .num_columns(2)
             .spacing([12.0, 4.0])
             .show(ui, |ui| {
-                ui.label(RichText::new("Областей").size(12.5).color(TEXT_DIM));
-                ui.label(RichText::new(format!("{}", n)).size(12.5).color(TEXT));
+                ui.label(RichText::new("Площадь").size(12.5).color(TEXT_DIM));
+                ui.label(
+                    RichText::new(format!("{:.2}% карты", area_share))
+                        .size(12.5)
+                        .color(TEXT),
+                );
                 ui.end_row();
                 ui.label(RichText::new("Ценность земель").size(12.5).color(TEXT_DIM));
                 ui.label(
