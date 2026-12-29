@@ -1665,8 +1665,8 @@ mod tests {
         );
         assert_eq!(
             g.owned[moldova].len(),
-            1,
-            "Moldova should be shortened to a single region"
+            10,
+            "Moldova should be split into 10 regions"
         );
         assert!(g.data.countries.iter().all(|c| c.code != "VA"));
         // The map reaches the Urals and includes the Caucasus and western
