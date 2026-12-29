@@ -9,6 +9,9 @@ Requires numpy and Shapely 2.1 or newer.
 Usage:
     python3 tools/prepare_data.py /path/to/ne_10m_admin_1_states_provinces.geojson \
         /path/to/ne_50m_admin_0_countries.geojson assets/europe.json
+
+Afterwards run tools/rebalance_regions.py assets/europe.json to repartition
+regions so each country's region count depends on its territory area.
 """
 
 import json

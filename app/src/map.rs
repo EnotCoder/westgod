@@ -116,12 +116,21 @@ pub(super) fn paint_soldiers(
 }
 
 impl App {
+    /// Outlines get noticeably thicker when the map is zoomed out so their
+    /// pixel grid stays continuous instead of breaking into thin sparkling
+    /// dots at overview scale.
+    fn outline_zoom_boost(zoom: f32) -> f32 {
+        let zoom_out = ((2.8 - zoom) / 1.8).clamp(0.0, 1.0);
+        1.0 + 0.75 * zoom_out
+    }
+
     fn draw_pixel_outline(
         painter: &egui::Painter,
         xf: &Xf,
         region: &RegionDef,
         color: Color32,
         width: f32,
+        zoom: f32,
         clip: Rect,
         pixel_size: f32,
     ) {
@@ -132,7 +141,8 @@ impl App {
             return;
         }
 
-        let thickness = (width / pixel_size).round().max(1.0) as i32;
+        let effective = width * Self::outline_zoom_boost(zoom);
+        let thickness = (effective / pixel_size).ceil().max(1.0) as i32;
         let start = -(thickness / 2);
         let end = start + thickness;
         let mut drawn = HashSet::new();
@@ -579,6 +589,7 @@ impl App {
 
         // ---- Overlays -----------------------------------------------------
         let pixel_size = (xf.scale / self.renderer.height as f32).max(1.0 / ctx.pixels_per_point());
+        let zoom = self.view_zoom;
         // Pending war/peace country highlight.
         if let Some(pc) = self.pending_country {
             if pc < self.game.countries.len() {
@@ -591,6 +602,7 @@ impl App {
                         &self.game.data.regions[rid],
                         col,
                         2.0,
+                        zoom,
                         rect,
                         pixel_size,
                     );
@@ -609,6 +621,7 @@ impl App {
                         &self.game.data.regions[rid],
                         col,
                         1.7,
+                        zoom,
                         rect,
                         pixel_size,
                     );
@@ -627,6 +640,7 @@ impl App {
                             &self.game.data.regions[rid],
                             col,
                             1.4,
+                            zoom,
                             rect,
                             pixel_size,
                         );
@@ -642,7 +656,8 @@ impl App {
                     &xf,
                     &self.game.data.regions[hr],
                     Color32::from_rgba_unmultiplied(255, 255, 255, 110),
-                    1.4,
+                    1.2,
+                    zoom,
                     rect,
                     pixel_size,
                 );
@@ -656,6 +671,7 @@ impl App {
                 &self.game.data.regions[sr],
                 Color32::from_rgba_unmultiplied(255, 224, 130, 255),
                 2.6,
+                zoom,
                 rect,
                 pixel_size,
             );
@@ -736,7 +752,6 @@ impl App {
         }
 
         // Country labels.
-        let zoom = self.view_zoom;
         let label_size = 12.0 + 0.35 * (zoom - 1.0).min(5.0);
         let cap_r = 3.3 + 0.55 * (zoom - 1.0).min(4.0);
         let cap_font_size = 10.5 + 0.4 * (zoom - 1.0).min(4.0);
