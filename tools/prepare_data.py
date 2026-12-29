@@ -96,7 +96,7 @@ COUNTRIES = {
 MERGE_BY_REGION = {"ITA", "GBR", "ESP", "LVA", "SVN", "MKD", "IRL", "KOS", "HUN", "AZE"}
 
 # Microstates are never split into several regions: each is a single region.
-SINGLE_REGION = {"AND", "LIE", "LUX", "MCO", "MLT", "SMR"}
+SINGLE_REGION = {"AND", "LIE", "LUX", "MCO", "MLT", "SMR", "MDA"}
 
 # Capital cities (Russian name, longitude, latitude).
 CAPITALS = {

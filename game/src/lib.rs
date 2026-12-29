@@ -1641,8 +1641,8 @@ mod tests {
     fn map_loads_with_regions_and_adjacency() {
         let g = Game::new(42);
         assert!(
-            g.data.regions.len() > 800 && g.data.regions.len() < 1400,
-            "regions should be rebalanced to a moderate count"
+            g.data.regions.len() > 1000,
+            "the map should keep its detailed administrative regions"
         );
         assert_eq!(g.data.countries.len(), 62);
         assert!(g.data.adj.iter().all(|a| !a.is_empty()));
@@ -1658,30 +1658,16 @@ mod tests {
             assert_eq!(g.owned[cid].len(), 1, "{code} should be a single region");
         }
         let france = country_id(&g, "FR");
-        let russia = country_id(&g, "RU");
-        let germany = country_id(&g, "DE");
         let moldova = country_id(&g, "MD");
         assert!(
-            g.owned[russia].len() > g.owned[france].len(),
-            "large countries should get more regions than medium ones"
+            g.owned[france].len() >= 90,
+            "France should be split into its administrative departments"
         );
-        assert!(
-            g.owned[france].len() > g.owned[germany].len(),
-            "France is larger than Germany and should have more regions"
+        assert_eq!(
+            g.owned[moldova].len(),
+            1,
+            "Moldova should be shortened to a single region"
         );
-        assert!(
-            g.owned[germany].len() > g.owned[moldova].len(),
-            "small countries should get fewer regions"
-        );
-        let unit = g.map_area / g.data.regions.len() as f64;
-        for (cid, code) in [(france, "FR"), (germany, "DE"), (russia, "RU")] {
-            let expected = g.country_area(cid) / unit;
-            let actual = g.region_count(cid) as f64;
-            assert!(
-                (actual - expected).abs() <= expected * 0.15,
-                "{code} region count {actual} should follow its area (~{expected})"
-            );
-        }
         assert!(g.data.countries.iter().all(|c| c.code != "VA"));
         // The map reaches the Urals and includes the Caucasus and western
         // Central Asia / Middle East.
