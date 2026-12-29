@@ -572,19 +572,22 @@ impl App {
         }
 
         // ---- Overlays -----------------------------------------------------
+        let pixel_size =
+            (xf.scale / self.renderer.height as f32).max(1.0 / ctx.pixels_per_point());
         // Pending war/peace country highlight.
         if let Some(pc) = self.pending_country {
             if pc < self.game.countries.len() {
                 let col = Color32::from_rgba_unmultiplied(255, 110, 110, 220);
                 let owned = &self.game.owned[pc];
                 for &rid in owned {
-                    Self::draw_region_outline(
+                    Self::draw_pixel_outline(
                         &painter,
                         &xf,
                         &self.game.data.regions[rid],
                         col,
                         2.0,
                         rect,
+                        pixel_size,
                     );
                 }
             }
@@ -595,13 +598,14 @@ impl App {
                 let col = Color32::from_rgba_unmultiplied(255, 214, 108, 175);
                 let owned = &self.game.owned[sc];
                 for &rid in owned {
-                    Self::draw_region_outline(
+                    Self::draw_pixel_outline(
                         &painter,
                         &xf,
                         &self.game.data.regions[rid],
                         col,
                         1.7,
                         rect,
+                        pixel_size,
                     );
                 }
             }
@@ -612,13 +616,14 @@ impl App {
                 if Some(t) != self.selected_country && t < self.game.countries.len() {
                     let col = Color32::from_rgba_unmultiplied(255, 214, 108, 120);
                     for &rid in &self.game.owned[t] {
-                        Self::draw_region_outline(
+                        Self::draw_pixel_outline(
                             &painter,
                             &xf,
                             &self.game.data.regions[rid],
                             col,
                             1.4,
                             rect,
+                            pixel_size,
                         );
                     }
                 }
@@ -634,19 +639,20 @@ impl App {
                     Color32::from_rgba_unmultiplied(255, 255, 255, 110),
                     1.4,
                     rect,
-                    (xf.scale / self.renderer.height as f32).max(1.0 / ctx.pixels_per_point()),
+                    pixel_size,
                 );
             }
         }
         // Selected region.
         if let Some(sr) = self.selected_region {
-            Self::draw_region_outline(
+            Self::draw_pixel_outline(
                 &painter,
                 &xf,
                 &self.game.data.regions[sr],
                 Color32::from_rgba_unmultiplied(255, 224, 130, 255),
                 2.6,
                 rect,
+                pixel_size,
             );
         }
 
