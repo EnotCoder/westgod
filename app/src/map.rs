@@ -116,9 +116,9 @@ pub(super) fn paint_soldiers(
 }
 
 impl App {
-    /// Outlines get noticeably thicker when the map is zoomed out so their
-    /// pixel grid stays continuous instead of breaking into thin sparkling
-    /// dots at overview scale.
+    /// Country outlines get noticeably thicker when the map is zoomed out so
+    /// their pixel grid stays continuous instead of breaking into thin
+    /// sparkling dots at overview scale.
     fn outline_zoom_boost(zoom: f32) -> f32 {
         let zoom_out = ((2.8 - zoom) / 1.8).clamp(0.0, 1.0);
         1.0 + 0.75 * zoom_out
@@ -380,6 +380,7 @@ impl App {
         }
     }
 
+    /// Smooth vector outline for region hover/selection and capture flashes.
     pub(super) fn draw_region_outline(
         painter: &egui::Painter,
         xf: &Xf,
@@ -648,32 +649,28 @@ impl App {
                 }
             }
         }
-        // Hovered region subtle outline.
+        // Hovered region subtle outline (vector, unlike pixel country borders).
         if let Some(hr) = self.hovered_region {
             if Some(hr) != self.selected_region {
-                Self::draw_pixel_outline(
+                Self::draw_region_outline(
                     &painter,
                     &xf,
                     &self.game.data.regions[hr],
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 110),
-                    1.2,
-                    zoom,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 130),
+                    1.5,
                     rect,
-                    pixel_size,
                 );
             }
         }
-        // Selected region.
+        // Selected region (vector, unlike pixel country borders).
         if let Some(sr) = self.selected_region {
-            Self::draw_pixel_outline(
+            Self::draw_region_outline(
                 &painter,
                 &xf,
                 &self.game.data.regions[sr],
                 Color32::from_rgba_unmultiplied(255, 224, 130, 255),
                 2.6,
-                zoom,
                 rect,
-                pixel_size,
             );
         }
 
