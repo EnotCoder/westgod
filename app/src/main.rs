@@ -34,7 +34,7 @@ use eframe::egui::{
 use engine::data::parse_hex;
 use engine::render::MapRenderer;
 use game::{Game, Ideology, Scenario};
-use map::{PointerDrag, VectorOverlay, Xf};
+use map::{PointerDrag, Xf};
 use menu::{Screen, Tool};
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
@@ -72,8 +72,9 @@ pub struct App {
     game: Game,
     renderer: MapRenderer,
     tex: Option<TextureHandle>,
+    border_tex: Option<TextureHandle>,
+    coast_tex: Option<TextureHandle>,
     front_tex: Option<TextureHandle>,
-    vector: VectorOverlay,
     /// Cached text layouts for map labels so frames do not re-layout fonts.
     galley_cache: RefCell<HashMap<GalleyKey, Arc<Galley>>>,
     /// Clean map mode (toggled with H): hide all UI, labels and markers.
@@ -206,8 +207,17 @@ impl App {
         let game = Game::new_scenario(seed, Scenario::Europe1939);
         let mut renderer = MapRenderer::new(&game.data);
         renderer.rebuild_full(&game.data, &game.owner, &game.countries);
-        let vector = VectorOverlay::new(&game.data);
         let tex = ctx.load_texture("europe_map", renderer.image(), TextureOptions::NEAREST);
+        let border_tex = ctx.load_texture(
+            "europe_border",
+            renderer.border_image(),
+            TextureOptions::NEAREST,
+        );
+        let coast_tex = ctx.load_texture(
+            "europe_coast",
+            renderer.coast_image(),
+            TextureOptions::NEAREST,
+        );
         let front_tex = ctx.load_texture(
             "europe_front",
             renderer.front_overlay_image(),
@@ -220,8 +230,9 @@ impl App {
             game,
             renderer,
             tex: Some(tex),
+            border_tex: Some(border_tex),
+            coast_tex: Some(coast_tex),
             front_tex: Some(front_tex),
-            vector,
             galley_cache: RefCell::new(HashMap::new()),
             map_only: false,
             start: Instant::now(),
@@ -491,6 +502,19 @@ impl App {
         } else {
             self.tex = Some(ctx.load_texture("europe_map", img, TextureOptions::NEAREST));
         }
+        let border = self.renderer.border_image();
+        if let Some(tex) = &mut self.border_tex {
+            tex.set(border, TextureOptions::NEAREST);
+        } else {
+            self.border_tex =
+                Some(ctx.load_texture("europe_border", border, TextureOptions::NEAREST));
+        }
+        let coast = self.renderer.coast_image();
+        if let Some(tex) = &mut self.coast_tex {
+            tex.set(coast, TextureOptions::NEAREST);
+        } else {
+            self.coast_tex = Some(ctx.load_texture("europe_coast", coast, TextureOptions::NEAREST));
+        }
         let fronts = self.renderer.front_overlay_image();
         if let Some(tex) = &mut self.front_tex {
             tex.set(fronts, TextureOptions::NEAREST);
@@ -530,6 +554,14 @@ impl App {
                 for (min, max) in rects {
                     let sub = self.renderer.sub_image(min, max);
                     tex.set_partial([min[0], min[1]], sub, TextureOptions::NEAREST);
+                    let border_sub = self.renderer.border_sub_image(min, max);
+                    if let Some(border_tex) = &mut self.border_tex {
+                        border_tex.set_partial(
+                            [min[0], min[1]],
+                            border_sub,
+                            TextureOptions::NEAREST,
+                        );
+                    }
                 }
             }
         }

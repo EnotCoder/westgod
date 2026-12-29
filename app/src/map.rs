@@ -1,6 +1,6 @@
 //! Map viewport: coordinate transform, input, pixel-art map and labels.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use eframe::egui::{
     self, Color32, CursorIcon, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
@@ -31,210 +31,6 @@ impl Xf {
             self.origin,
             self.origin + vec2(aspect * self.scale, self.scale),
         )
-    }
-}
-
-/// One pre-chained border polyline between two regions, in world space.
-/// Country borders are drawn as vector strokes on top of the pixel-art fill
-/// so their outlines stay crisp at any zoom level.
-struct BorderChain {
-    a: usize,
-    b: usize,
-    bbox: [f32; 4],
-    points: Vec<[f32; 2]>,
-}
-
-struct CoastChain {
-    bbox: [f32; 4],
-    points: Vec<[f32; 2]>,
-}
-
-pub(super) struct VectorOverlay {
-    borders: Vec<BorderChain>,
-    coast: Vec<CoastChain>,
-}
-
-fn points_bbox(points: &[[f32; 2]]) -> [f32; 4] {
-    let mut bbox = [
-        f32::INFINITY,
-        f32::INFINITY,
-        f32::NEG_INFINITY,
-        f32::NEG_INFINITY,
-    ];
-    for &p in points {
-        bbox[0] = bbox[0].min(p[0]);
-        bbox[1] = bbox[1].min(p[1]);
-        bbox[2] = bbox[2].max(p[0]);
-        bbox[3] = bbox[3].max(p[1]);
-    }
-    if !bbox[0].is_finite() { [0.0; 4] } else { bbox }
-}
-
-fn end_key(p: [f32; 2]) -> (i64, i64) {
-    (
-        (p[0] * 100_000.0).round() as i64,
-        (p[1] * 100_000.0).round() as i64,
-    )
-}
-
-fn chain_lines(lines: &[Vec<[f32; 2]>]) -> Vec<Vec<[f32; 2]>> {
-    struct Segment {
-        a: [f32; 2],
-        b: [f32; 2],
-        used: bool,
-    }
-
-    let mut segments: Vec<Segment> = Vec::new();
-    for line in lines {
-        for pair in line.windows(2) {
-            if pair[0] != pair[1] {
-                segments.push(Segment {
-                    a: pair[0],
-                    b: pair[1],
-                    used: false,
-                });
-            }
-        }
-    }
-    let mut adjacent: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-    for (idx, seg) in segments.iter().enumerate() {
-        adjacent.entry(end_key(seg.a)).or_default().push(idx);
-        adjacent.entry(end_key(seg.b)).or_default().push(idx);
-    }
-
-    let mut chains = Vec::new();
-    for start in 0..segments.len() {
-        if segments[start].used {
-            continue;
-        }
-        segments[start].used = true;
-        let mut chain = vec![segments[start].a, segments[start].b];
-
-        loop {
-            let key = end_key(*chain.last().unwrap());
-            let Some(&idx) = adjacent
-                .get(&key)
-                .and_then(|ids| ids.iter().find(|&&id| !segments[id].used))
-            else {
-                break;
-            };
-            segments[idx].used = true;
-            let next = if end_key(segments[idx].a) == key {
-                segments[idx].b
-            } else {
-                segments[idx].a
-            };
-            if next != *chain.last().unwrap() {
-                chain.push(next);
-            }
-        }
-
-        loop {
-            let key = end_key(chain[0]);
-            let Some(&idx) = adjacent
-                .get(&key)
-                .and_then(|ids| ids.iter().find(|&&id| !segments[id].used))
-            else {
-                break;
-            };
-            segments[idx].used = true;
-            let prev = if end_key(segments[idx].b) == key {
-                segments[idx].a
-            } else {
-                segments[idx].b
-            };
-            if prev != chain[0] {
-                chain.insert(0, prev);
-            }
-        }
-
-        if chain.len() >= 2 {
-            chains.push(chain);
-        }
-    }
-    chains
-}
-
-impl VectorOverlay {
-    pub(super) fn new(data: &engine::data::MapData) -> Self {
-        let mut borders = Vec::new();
-        for border in &data.borders {
-            for points in chain_lines(&border.lines) {
-                borders.push(BorderChain {
-                    a: border.a,
-                    b: border.b,
-                    bbox: points_bbox(&points),
-                    points,
-                });
-            }
-        }
-        let mut coast = Vec::new();
-        for line in &data.coast {
-            if line.len() >= 2 {
-                coast.push(CoastChain {
-                    bbox: points_bbox(line),
-                    points: line.clone(),
-                });
-            }
-        }
-        Self { borders, coast }
-    }
-
-    fn bbox_visible(bbox: [f32; 4], xf: &Xf, clip: Rect, pad: f32) -> bool {
-        let min = xf.world_to_screen([bbox[0], bbox[1]]);
-        let max = xf.world_to_screen([bbox[2], bbox[3]]);
-        min.x <= clip.right() + pad
-            && max.x >= clip.left() - pad
-            && min.y <= clip.bottom() + pad
-            && max.y >= clip.top() - pad
-    }
-
-    /// Paint national borders as anti-aliased vector polylines. Borders
-    /// inside one country are still handled by the pixel-art region fill.
-    pub(super) fn paint_borders(
-        &self,
-        painter: &egui::Painter,
-        xf: &Xf,
-        clip: Rect,
-        owner: &[Option<usize>],
-        zoom: f32,
-    ) {
-        let width = 2.2 + 0.28 * (zoom - 1.0).clamp(0.0, 8.0);
-        let stroke = Stroke::new(width, Color32::from_rgba_unmultiplied(6, 10, 18, 242));
-        let pad = width + 2.0;
-        for chain in &self.borders {
-            if owner.get(chain.a).copied().flatten() == owner.get(chain.b).copied().flatten() {
-                continue;
-            }
-            if !Self::bbox_visible(chain.bbox, xf, clip, pad) {
-                continue;
-            }
-            let pts: Vec<Pos2> = chain
-                .points
-                .iter()
-                .map(|p| xf.world_to_screen(*p))
-                .collect();
-            painter.add(Shape::line(pts, stroke));
-        }
-    }
-
-    /// Paint the coastline with the same vector treatment so a country's
-    /// sea-facing outline is smooth as well.
-    pub(super) fn paint_coast(&self, painter: &egui::Painter, xf: &Xf, clip: Rect, zoom: f32) {
-        let width = 1.9 + 0.22 * (zoom - 1.0).clamp(0.0, 8.0);
-        let stroke = Stroke::new(width, Color32::from_rgba_unmultiplied(5, 10, 18, 245));
-        let pad = width + 2.0;
-        for chain in &self.coast {
-            if !Self::bbox_visible(chain.bbox, xf, clip, pad) {
-                continue;
-            }
-            let pts: Vec<Pos2> = chain
-                .points
-                .iter()
-                .map(|p| xf.world_to_screen(*p))
-                .collect();
-            painter.add(Shape::line(pts, stroke));
-        }
     }
 }
 
@@ -320,6 +116,82 @@ pub(super) fn paint_soldiers(
 }
 
 impl App {
+    fn draw_pixel_outline(
+        painter: &egui::Painter,
+        xf: &Xf,
+        region: &RegionDef,
+        color: Color32,
+        width: f32,
+        clip: Rect,
+        pixel_size: f32,
+    ) {
+        let b = region.bbox;
+        let min = xf.world_to_screen([b[0], b[1]]);
+        let max = xf.world_to_screen([b[2], b[3]]);
+        if !Rect::from_min_max(min, max).intersects(clip) {
+            return;
+        }
+
+        let thickness = (width / pixel_size).round().max(1.0) as i32;
+        let start = -(thickness / 2);
+        let end = start + thickness;
+        let mut drawn = HashSet::new();
+        let pixel_painter = painter.with_clip_rect(clip);
+
+        for poly in &region.polys {
+            if poly.len() < 3 {
+                continue;
+            }
+            for idx in 0..poly.len() {
+                let a = xf.world_to_screen(poly[idx]);
+                let b = xf.world_to_screen(poly[(idx + 1) % poly.len()]);
+                let (mut x, mut y) = (
+                    ((a.x - xf.origin.x) / pixel_size).round() as i32,
+                    ((a.y - xf.origin.y) / pixel_size).round() as i32,
+                );
+                let (x1, y1) = (
+                    ((b.x - xf.origin.x) / pixel_size).round() as i32,
+                    ((b.y - xf.origin.y) / pixel_size).round() as i32,
+                );
+                let dx = (x1 - x).abs();
+                let sx = if x < x1 { 1 } else { -1 };
+                let dy = -(y1 - y).abs();
+                let sy = if y < y1 { 1 } else { -1 };
+                let mut error = dx + dy;
+
+                loop {
+                    for oy in start..end {
+                        for ox in start..end {
+                            let cell = (x + ox, y + oy);
+                            if !drawn.insert(cell) {
+                                continue;
+                            }
+                            let top_left =
+                                xf.origin + vec2(cell.0 as f32, cell.1 as f32) * pixel_size;
+                            let pixel_rect =
+                                Rect::from_min_size(top_left, vec2(pixel_size, pixel_size));
+                            if pixel_rect.intersects(clip) {
+                                pixel_painter.rect_filled(pixel_rect, 0.0, color);
+                            }
+                        }
+                    }
+                    if x == x1 && y == y1 {
+                        break;
+                    }
+                    let twice_error = 2 * error;
+                    if twice_error >= dy {
+                        error += dy;
+                        x += sx;
+                    }
+                    if twice_error <= dx {
+                        error += dx;
+                        y += sy;
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn paint_at(&mut self, pos: Pos2, xf: &Xf) {
         let w = xf.screen_to_world(pos);
         let Some(rid) = region_at(&self.game.data, w[0], w[1]) else {
@@ -660,9 +532,12 @@ impl App {
         if let Some(tex) = &self.front_tex {
             painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
-        self.vector
-            .paint_borders(&painter, &xf, rect, &self.game.owner, self.view_zoom);
-        self.vector.paint_coast(&painter, &xf, rect, self.view_zoom);
+        if let Some(tex) = &self.border_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
+        if let Some(tex) = &self.coast_tex {
+            painter.image(tex.id(), dest, uv, Color32::WHITE);
+        }
         paint_soldiers(
             &painter,
             &xf,
@@ -703,19 +578,21 @@ impl App {
         }
 
         // ---- Overlays -----------------------------------------------------
+        let pixel_size = (xf.scale / self.renderer.height as f32).max(1.0 / ctx.pixels_per_point());
         // Pending war/peace country highlight.
         if let Some(pc) = self.pending_country {
             if pc < self.game.countries.len() {
                 let col = Color32::from_rgba_unmultiplied(255, 110, 110, 220);
                 let owned = &self.game.owned[pc];
                 for &rid in owned {
-                    Self::draw_region_outline(
+                    Self::draw_pixel_outline(
                         &painter,
                         &xf,
                         &self.game.data.regions[rid],
                         col,
                         2.0,
                         rect,
+                        pixel_size,
                     );
                 }
             }
@@ -726,13 +603,14 @@ impl App {
                 let col = Color32::from_rgba_unmultiplied(255, 214, 108, 175);
                 let owned = &self.game.owned[sc];
                 for &rid in owned {
-                    Self::draw_region_outline(
+                    Self::draw_pixel_outline(
                         &painter,
                         &xf,
                         &self.game.data.regions[rid],
                         col,
                         1.7,
                         rect,
+                        pixel_size,
                     );
                 }
             }
@@ -743,13 +621,14 @@ impl App {
                 if Some(t) != self.selected_country && t < self.game.countries.len() {
                     let col = Color32::from_rgba_unmultiplied(255, 214, 108, 120);
                     for &rid in &self.game.owned[t] {
-                        Self::draw_region_outline(
+                        Self::draw_pixel_outline(
                             &painter,
                             &xf,
                             &self.game.data.regions[rid],
                             col,
                             1.4,
                             rect,
+                            pixel_size,
                         );
                     }
                 }
@@ -758,25 +637,27 @@ impl App {
         // Hovered region subtle outline.
         if let Some(hr) = self.hovered_region {
             if Some(hr) != self.selected_region {
-                Self::draw_region_outline(
+                Self::draw_pixel_outline(
                     &painter,
                     &xf,
                     &self.game.data.regions[hr],
                     Color32::from_rgba_unmultiplied(255, 255, 255, 110),
                     1.4,
                     rect,
+                    pixel_size,
                 );
             }
         }
         // Selected region.
         if let Some(sr) = self.selected_region {
-            Self::draw_region_outline(
+            Self::draw_pixel_outline(
                 &painter,
                 &xf,
                 &self.game.data.regions[sr],
                 Color32::from_rgba_unmultiplied(255, 224, 130, 255),
                 2.6,
                 rect,
+                pixel_size,
             );
         }
 

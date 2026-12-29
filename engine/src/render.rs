@@ -151,7 +151,7 @@ fn thin_stroke(width: u32) -> (Paint<'static>, Stroke) {
 
 fn border_stroke_base(width: f32) -> (Paint<'static>, Stroke) {
     let mut paint = Paint::default();
-    paint.set_color(Color::from_rgba8(6, 10, 18, 235));
+    paint.set_color(Color::from_rgba8(6, 10, 18, 245));
     paint.anti_alias = false;
     let stroke = Stroke {
         width,
@@ -163,7 +163,7 @@ fn border_stroke_base(width: f32) -> (Paint<'static>, Stroke) {
 }
 
 fn border_paint_and_stroke(width: u32) -> (Paint<'static>, Stroke) {
-    border_stroke_base(2.8 * (width as f32 / SCALE))
+    border_stroke_base(3.8 * (width as f32 / SCALE))
 }
 
 fn ocean_background(width: u32, height: u32) -> Pixmap {
@@ -363,7 +363,7 @@ impl MapRenderer {
             paint.set_color(Color::from_rgba8(80, 160, 255, 26));
             paint.anti_alias = false;
             let stroke = Stroke {
-                width: 9.0 * (width as f32 / SCALE),
+                width: 10.5 * (width as f32 / SCALE),
                 line_cap: LineCap::Round,
                 line_join: LineJoin::Round,
                 ..Default::default()
@@ -378,7 +378,7 @@ impl MapRenderer {
             paint.set_color(Color::from_rgba8(5, 10, 18, 245));
             paint.anti_alias = false;
             let stroke = Stroke {
-                width: 2.1 * (width as f32 / SCALE),
+                width: 2.9 * (width as f32 / SCALE),
                 line_join: LineJoin::Round,
                 line_cap: LineCap::Round,
                 ..Default::default()
