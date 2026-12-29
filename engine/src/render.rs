@@ -538,22 +538,27 @@ impl MapRenderer {
                 if !seen_border[bi] {
                     seen_border[bi] = true;
                     borders_to_draw.push(bi);
+                    rects.push(self.padded_bbox_rect(self.border_paths[bi].3));
                 }
             }
         }
-        let existing_count = rects.len();
-        for (bi, (_, _, _, bbox)) in self.border_paths.iter().enumerate() {
-            if seen_border[bi] {
-                continue;
-            }
-            let b = self.padded_bbox_rect(*bbox);
-            if rects[..existing_count]
-                .iter()
-                .any(|&(min, max)| rects_overlap(min, max, b.0, b.1))
-            {
-                seen_border[bi] = true;
-                borders_to_draw.push(bi);
-                rects.push(b);
+        // Also redraw any border that passes through a rect we'll clear,
+        // so clearing doesn't erase unrelated borders. New rects may expose
+        // further borders, so keep scanning until stable.
+        let mut i = 0;
+        while i < rects.len() {
+            let (rmin, rmax) = rects[i];
+            i += 1;
+            for (bi, (_, _, _, bbox)) in self.border_paths.iter().enumerate() {
+                if seen_border[bi] {
+                    continue;
+                }
+                let b = self.padded_bbox_rect(*bbox);
+                if rects_overlap(rmin, rmax, b.0, b.1) {
+                    seen_border[bi] = true;
+                    borders_to_draw.push(bi);
+                    rects.push(b);
+                }
             }
         }
         for &(min, max) in &rects {
