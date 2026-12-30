@@ -1,0 +1,486 @@
+{
+  "title": "Европа 1709",
+  "start_year": 1709,
+  "start_month": 7,
+  "start_day": 8,
+  "countries": [
+    {
+      "code": "FRA",
+      "name": "Королевство Франция",
+      "ideology": "authoritarianism",
+      "color": "#3f6fb5",
+      "capital_from": "FR",
+      "capital_name": "Париж"
+    },
+    {
+      "code": "GBR",
+      "name": "Великобритания",
+      "ideology": "monarchy",
+      "color": "#c44b5a",
+      "capital_from": "GB",
+      "capital_name": "Лондон"
+    },
+    {
+      "code": "RUS",
+      "name": "Русское царство",
+      "ideology": "monarchy",
+      "color": "#4f9a6a",
+      "capital_region": "Москва",
+      "capital_name": "Москва"
+    },
+    {
+      "code": "HAB",
+      "name": "Габсбургская монархия",
+      "ideology": "monarchy",
+      "color": "#e8c76a",
+      "capital_from": "AT",
+      "capital_name": "Вена"
+    },
+    {
+      "code": "PRU",
+      "name": "Королевство Пруссия",
+      "ideology": "monarchy",
+      "color": "#6f7fa8",
+      "capital_region": "Берлин",
+      "capital_name": "Берлин"
+    },
+    {
+      "code": "HRE",
+      "name": "Германские княжества (Империя)",
+      "ideology": "monarchy",
+      "color": "#b07ab8",
+      "capital_region": "Гессен",
+      "capital_name": "Франкфурт"
+    },
+    {
+      "code": "PLC",
+      "name": "Речь Посполитая",
+      "ideology": "monarchy",
+      "color": "#d99a3f",
+      "capital_from": "PL",
+      "capital_name": "Варшава"
+    },
+    {
+      "code": "SWE",
+      "name": "Шведская империя",
+      "ideology": "monarchy",
+      "color": "#5fa8d3",
+      "capital_from": "SE",
+      "capital_name": "Стокгольм"
+    },
+    {
+      "code": "DEN",
+      "name": "Дания-Норвегия",
+      "ideology": "monarchy",
+      "color": "#b84a62",
+      "capital_from": "DK",
+      "capital_name": "Копенгаген"
+    },
+    {
+      "code": "NED",
+      "name": "Республика Соединённых провинций",
+      "ideology": "democracy",
+      "color": "#e8893a",
+      "capital_from": "NL",
+      "capital_name": "Амстердам"
+    },
+    {
+      "code": "ESP",
+      "name": "Испания (Филипп V)",
+      "ideology": "monarchy",
+      "color": "#cf7a2e",
+      "capital_from": "ES",
+      "capital_name": "Мадрид"
+    },
+    {
+      "code": "POR",
+      "name": "Португалия",
+      "ideology": "monarchy",
+      "color": "#2a9d8f",
+      "capital_from": "PT",
+      "capital_name": "Лиссабон"
+    },
+    {
+      "code": "SAV",
+      "name": "Савойя",
+      "ideology": "monarchy",
+      "color": "#8fb339",
+      "capital_region": "Пьемонт",
+      "capital_name": "Турин"
+    },
+    {
+      "code": "VEN",
+      "name": "Венецианская республика",
+      "ideology": "democracy",
+      "color": "#3f9b8f",
+      "capital_region": "Венето",
+      "capital_name": "Венеция"
+    },
+    {
+      "code": "PAP",
+      "name": "Папская область",
+      "ideology": "monarchy",
+      "color": "#d8d36a",
+      "capital_region": "Лацио",
+      "capital_name": "Рим"
+    },
+    {
+      "code": "TUS",
+      "name": "Великое герцогство Тосканское",
+      "ideology": "monarchy",
+      "color": "#c9694e",
+      "capital_region": "Тоскана",
+      "capital_name": "Флоренция"
+    },
+    {
+      "code": "GEN",
+      "name": "Генуэзская республика",
+      "ideology": "democracy",
+      "color": "#9a5fb0",
+      "capital_region": "Лигурия",
+      "capital_name": "Генуя"
+    },
+    {
+      "code": "RAG",
+      "name": "Республика Рагуза",
+      "ideology": "democracy",
+      "color": "#f2b45a",
+      "capital_region": "Дубровницко-Неретванская жупания",
+      "capital_name": "Рагуза"
+    },
+    {
+      "code": "SUI",
+      "name": "Швейцария",
+      "ideology": "democracy",
+      "color": "#e76f51",
+      "capital_from": "CH",
+      "capital_name": "Берн"
+    },
+    {
+      "code": "SMR",
+      "name": "Сан-Марино",
+      "ideology": "democracy",
+      "color": "#bc4b51",
+      "capital_from": "SM",
+      "capital_name": "Сан-Марино"
+    },
+    {
+      "code": "RAK",
+      "name": "Венгрия (Ракоци)",
+      "ideology": "monarchy",
+      "color": "#7fb069",
+      "capital_region": "Закарпатская область",
+      "capital_name": "Мукачево"
+    },
+    {
+      "code": "OTT",
+      "name": "Османская империя",
+      "ideology": "monarchy",
+      "color": "#8a6f4d",
+      "capital_region": "Стамбул",
+      "capital_name": "Стамбул"
+    },
+    {
+      "code": "KHA",
+      "name": "Крымское ханство",
+      "ideology": "monarchy",
+      "color": "#a1887f",
+      "capital_region": "Автономная Республика Крым",
+      "capital_name": "Бахчисарай"
+    },
+    {
+      "code": "PER",
+      "name": "Персия (Сефевиды)",
+      "ideology": "monarchy",
+      "color": "#7d5ba6",
+      "capital_from": "IR",
+      "capital_name": "Исфахан"
+    },
+    {
+      "code": "AFG",
+      "name": "Хотаки (Кандагар)",
+      "ideology": "monarchy",
+      "color": "#5b8c85",
+      "capital_from": "AF",
+      "capital_name": "Кандагар"
+    },
+    {
+      "code": "MOR",
+      "name": "Марокко",
+      "ideology": "monarchy",
+      "color": "#a68a64",
+      "capital_from": "MA",
+      "capital_name": "Мекнес"
+    },
+    {
+      "code": "ALG",
+      "name": "Алжирская регентство",
+      "ideology": "monarchy",
+      "color": "#5f8a6e",
+      "capital_from": "DZ",
+      "capital_name": "Алжир"
+    },
+    {
+      "code": "TUN",
+      "name": "Тунис",
+      "ideology": "monarchy",
+      "color": "#c06c84",
+      "capital_from": "TN",
+      "capital_name": "Тунис"
+    },
+    {
+      "code": "TRP",
+      "name": "Триполитания",
+      "ideology": "monarchy",
+      "color": "#9b7e46",
+      "capital_from": "LY",
+      "capital_name": "Триполи"
+    },
+    {
+      "code": "KAZ",
+      "name": "Казахское ханство",
+      "ideology": "monarchy",
+      "color": "#6b9080",
+      "capital_from": "KZ",
+      "capital_name": "Туркестан"
+    },
+    {
+      "code": "CEN",
+      "name": "Хивинское и Бухарское ханства",
+      "ideology": "monarchy",
+      "color": "#b5838d",
+      "capital_from": "UZ",
+      "capital_name": "Бухара"
+    }
+  ],
+  "base_map": {
+    "AF": "AFG",
+    "AL": "OTT",
+    "AD": "FRA",
+    "AM": "PER",
+    "AT": "HAB",
+    "AZ": "PER",
+    "BE": "NED",
+    "BY": "PLC",
+    "CH": "SUI",
+    "CY": "OTT",
+    "CZ": "HAB",
+    "DE": "HRE",
+    "DK": "DEN",
+    "DZ": "ALG",
+    "EG": "OTT",
+    "ES": "ESP",
+    "EE": "SWE",
+    "FI": "SWE",
+    "FR": "FRA",
+    "GB": "GBR",
+    "GE": "PER",
+    "GR": "OTT",
+    "HR": "HAB",
+    "HU": "HAB",
+    "IE": "GBR",
+    "IS": "DEN",
+    "IR": "PER",
+    "IQ": "OTT",
+    "IT": "PAP",
+    "KZ": "KAZ",
+    "XK": "OTT",
+    "LV": "SWE",
+    "LB": "OTT",
+    "LY": "TRP",
+    "LI": "HRE",
+    "LT": "PLC",
+    "LU": "FRA",
+    "MA": "MOR",
+    "MC": "FRA",
+    "MD": "OTT",
+    "MK": "OTT",
+    "MT": "ESP",
+    "ME": "OTT",
+    "NL": "NED",
+    "NO": "DEN",
+    "PL": "PLC",
+    "PT": "POR",
+    "RO": "OTT",
+    "RU": "RUS",
+    "SM": "SMR",
+    "RS": "OTT",
+    "SK": "HAB",
+    "SI": "HAB",
+    "SE": "SWE",
+    "SY": "OTT",
+    "TM": "CEN",
+    "TN": "TUN",
+    "TR": "OTT",
+    "UA": "RUS",
+    "UZ": "CEN",
+    "BA": "OTT",
+    "BG": "OTT"
+  },
+  "overrides": {
+    "DE": {
+      "Берлин": "PRU",
+      "Бранденбург": "PRU",
+      "Саксония-Анхальт": "PRU",
+      "Бавария": "HAB",
+      "Шлезвиг-Гольштейн": "DEN"
+    },
+    "PL": {
+      "Нижнесилезское воеводство": "HAB",
+      "Опольское воеводство": "HAB",
+      "Силезское воеводство": "HAB",
+      "Варминско-Мазурское воеводство": "PRU",
+      "Любушское воеводство": "PRU",
+      "Западно-Поморское воеводство": "SWE"
+    },
+    "RU": {
+      "Калининградская область": "PRU"
+    },
+    "IT": {
+      "Пьемонт": "SAV",
+      "Валле-д’Аоста": "SAV",
+      "Ломбардия": "HAB",
+      "Трентино-Альто-Адидже": "HAB",
+      "Венето": "VEN",
+      "Фриули-Венеция-Джулия": "VEN",
+      "Тоскана": "TUS",
+      "Лигурия": "GEN",
+      "Кампания": "HAB",
+      "Абруццо": "HAB",
+      "Молизе": "HAB",
+      "Апулия": "HAB",
+      "Базиликата": "HAB",
+      "Калабрия": "HAB",
+      "Сардиния": "HAB",
+      "Сицилия": "ESP"
+    },
+    "ES": {
+      "Каталония": "HAB",
+      "Арагон": "HAB",
+      "Валенсия": "HAB",
+      "Балеарские острова": "HAB"
+    },
+    "HR": {
+      "Истрийская жупания": "VEN",
+      "Задарская жупания": "VEN",
+      "Шибенско-Книнская жупания": "VEN",
+      "Сплитско-Далматинская жупания": "VEN",
+      "Дубровницко-Неретванская жупания": "RAG"
+    },
+    "ME": {
+      "Котор": "VEN"
+    },
+    "GR": {
+      "Пелопоннес": "VEN",
+      "Ионические острова": "VEN"
+    },
+    "UA": {
+      "Львовская область": "PLC",
+      "Ивано-Франковская область": "PLC",
+      "Тернопольская область": "PLC",
+      "Волынская область": "PLC",
+      "Ровненская область": "PLC",
+      "Хмельницкая область": "PLC",
+      "Винницкая область": "PLC",
+      "Житомирская область": "PLC",
+      "Закарпатская область": "RAK",
+      "Черновицкая область": "OTT",
+      "Одесская область": "OTT",
+      "Херсонская область": "KHA",
+      "Николаевская область": "OTT",
+      "Автономная Республика Крым": "KHA",
+      "Севастополь": "KHA"
+    },
+    "RO": {
+      "Алба": "RAK",
+      "Арад": "RAK",
+      "Бихор": "RAK",
+      "Бистрица-Нэсэуд": "RAK",
+      "Брашов": "RAK",
+      "Клуж": "RAK",
+      "Ковасна": "RAK",
+      "Харгита": "RAK",
+      "Хунедоара": "RAK",
+      "Марамуреш": "RAK",
+      "Муреш": "RAK",
+      "Сэлаж": "RAK",
+      "Сату-Маре": "RAK",
+      "Сибиу": "RAK",
+      "Караш-Северин": "OTT",
+      "Тимиш": "OTT"
+    },
+    "SK": {
+      "Кошицкий край": "RAK",
+      "Прешовский край": "RAK"
+    },
+    "HU": {
+      "Саболч-Сатмар-Берег": "RAK",
+      "Хайду-Бихар": "RAK",
+      "Боршод-Абауй-Земплен": "RAK"
+    }
+  },
+  "extra_sea_links": [
+    [
+      "Па-де-Кале",
+      "Юго-Восточная Англия"
+    ]
+  ],
+  "wars": [
+    [
+      "FRA",
+      "HAB"
+    ],
+    [
+      "FRA",
+      "GBR"
+    ],
+    [
+      "FRA",
+      "NED"
+    ],
+    [
+      "FRA",
+      "PRU"
+    ],
+    [
+      "FRA",
+      "HRE"
+    ],
+    [
+      "FRA",
+      "POR"
+    ],
+    [
+      "FRA",
+      "SAV"
+    ],
+    [
+      "ESP",
+      "HAB"
+    ],
+    [
+      "ESP",
+      "GBR"
+    ],
+    [
+      "ESP",
+      "POR"
+    ],
+    [
+      "HAB",
+      "RAK"
+    ],
+    [
+      "SWE",
+      "RUS"
+    ],
+    [
+      "SWE",
+      "PLC"
+    ],
+    [
+      "PER",
+      "AFG"
+    ]
+  ]
+}

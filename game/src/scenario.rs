@@ -14,10 +14,20 @@ pub enum Scenario {
     Modern2022,
     Europe1939,
     Napoleonic1812,
+    Europe480,
+    Europe862,
+    Europe1380,
+    Europe1548,
+    Europe1709,
 }
 
 impl Scenario {
-    pub const ALL: [Scenario; 3] = [
+    pub const ALL: [Scenario; 8] = [
+        Scenario::Europe480,
+        Scenario::Europe862,
+        Scenario::Europe1380,
+        Scenario::Europe1548,
+        Scenario::Europe1709,
         Scenario::Napoleonic1812,
         Scenario::Europe1939,
         Scenario::Modern2022,
@@ -28,6 +38,11 @@ impl Scenario {
             Scenario::Modern2022 => "2022",
             Scenario::Europe1939 => "1939",
             Scenario::Napoleonic1812 => "1812",
+            Scenario::Europe480 => "480",
+            Scenario::Europe862 => "862",
+            Scenario::Europe1380 => "1380",
+            Scenario::Europe1548 => "1548",
+            Scenario::Europe1709 => "1709",
         }
     }
 
@@ -36,6 +51,11 @@ impl Scenario {
             Scenario::Modern2022 => "Современная Европа",
             Scenario::Europe1939 => "Европа 1939",
             Scenario::Napoleonic1812 => "Наполеоновская Европа",
+            Scenario::Europe480 => "Европа 480",
+            Scenario::Europe862 => "Европа 862",
+            Scenario::Europe1380 => "Европа 1380",
+            Scenario::Europe1548 => "Европа 1548",
+            Scenario::Europe1709 => "Европа 1709",
         }
     }
 
@@ -44,6 +64,11 @@ impl Scenario {
             Scenario::Modern2022 => "1 января 2022",
             Scenario::Europe1939 => "1 сентября 1939",
             Scenario::Napoleonic1812 => "24 июня 1812",
+            Scenario::Europe480 => "1 января 480",
+            Scenario::Europe862 => "1 января 862",
+            Scenario::Europe1380 => "1 января 1380",
+            Scenario::Europe1548 => "1 января 1548",
+            Scenario::Europe1709 => "8 июля 1709",
         }
     }
 
@@ -52,6 +77,11 @@ impl Scenario {
             Scenario::Modern2022 => "МИРНОЕ НАЧАЛО",
             Scenario::Europe1939 => "ВОЙНА УЖЕ ИДЁТ",
             Scenario::Napoleonic1812 => "ВЕЛИКАЯ АРМИЯ ИДЁТ",
+            Scenario::Europe480 => "ПАДЕНИЕ РИМА",
+            Scenario::Europe862 => "ПРИЗВАНИЕ РЮРИКА",
+            Scenario::Europe1380 => "СРЕДНЕВЕКОВЬЕ",
+            Scenario::Europe1548 => "ЭПОХА РЕФОРМАЦИИ",
+            Scenario::Europe1709 => "ПОЛТАВСКИЙ ГОД",
         }
     }
 
@@ -66,6 +96,21 @@ impl Scenario {
             Scenario::Napoleonic1812 => {
                 "Наполеон перешёл Неман и ведёт Великую армию на Москву. Пылает война на Пиренеях — перекроите карту наполеоновской Европы."
             }
+            Scenario::Europe480 => {
+                "Западная Римская империя пала, на её землях правят вестготы, вандалы, франки и Одоакр. Мирное начало."
+            }
+            Scenario::Europe862 => {
+                "Каролингская империя разделена, Великая Моравия и Болгария на подъёме, Рюрик приходит на Русь. Мирное начало."
+            }
+            Scenario::Europe1380 => {
+                "Европа позднего Средневековья: Золотая Орда, Литва, ордена, итальянские республики и растущий Османский бейлик. Мирное начало."
+            }
+            Scenario::Europe1548 => {
+                "Эпоха Карла V, Генриха II и Ивана Грозного. Османы стоят в Буде, а ханства делят степь. Мирное начало."
+            }
+            Scenario::Europe1709 => {
+                "Накануне Полтавы: Великая Северная война и война за испанское наследство ещё впереди. Мирное начало."
+            }
         }
     }
 
@@ -74,6 +119,11 @@ impl Scenario {
             Scenario::Modern2022 => [92, 180, 255],
             Scenario::Europe1939 => [255, 180, 96],
             Scenario::Napoleonic1812 => [226, 106, 106],
+            Scenario::Europe480 => [190, 150, 110],
+            Scenario::Europe862 => [120, 200, 150],
+            Scenario::Europe1380 => [180, 130, 220],
+            Scenario::Europe1548 => [230, 200, 100],
+            Scenario::Europe1709 => [110, 160, 230],
         }
     }
 
@@ -82,6 +132,11 @@ impl Scenario {
             Scenario::Modern2022 => (2022, 1, 1),
             Scenario::Europe1939 => (1939, 9, 1),
             Scenario::Napoleonic1812 => (1812, 6, 24),
+            Scenario::Europe480 => (480, 1, 1),
+            Scenario::Europe862 => (862, 1, 1),
+            Scenario::Europe1380 => (1380, 1, 1),
+            Scenario::Europe1548 => (1548, 1, 1),
+            Scenario::Europe1709 => (1709, 7, 8),
         }
     }
 }
@@ -154,6 +209,31 @@ pub(super) fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
             include_str!("../../assets/scenario_1812.json"),
             "1812",
         ),
+        Scenario::Europe480 => load_file_scenario(
+            scenario,
+            include_str!("../../assets/scenario_480.json"),
+            "480",
+        ),
+        Scenario::Europe862 => load_file_scenario(
+            scenario,
+            include_str!("../../assets/scenario_862.json"),
+            "862",
+        ),
+        Scenario::Europe1380 => load_file_scenario(
+            scenario,
+            include_str!("../../assets/scenario_1380.json"),
+            "1380",
+        ),
+        Scenario::Europe1548 => load_file_scenario(
+            scenario,
+            include_str!("../../assets/scenario_1548.json"),
+            "1548",
+        ),
+        Scenario::Europe1709 => load_file_scenario(
+            scenario,
+            include_str!("../../assets/scenario_1709.json"),
+            "1709",
+        ),
     }
 }
 
@@ -202,12 +282,18 @@ fn load_file_scenario(scenario: Scenario, source: &str, key: &str) -> ScenarioSe
     for rid in 0..data.regions.len() {
         let base_code = &base.countries[base.regions[rid].country].code;
         let region_name = &base.regions[rid].name;
-        let target_code = file
+        let target_code = match file
             .overrides
             .get(base_code)
             .and_then(|m| m.get(region_name))
             .or_else(|| file.base_map.get(base_code))
-            .unwrap_or_else(|| panic!("no {key} owner for {base_code} / {region_name}"));
+        {
+            Some(code) => code,
+            None => {
+                eprintln!("scenario {key}: no owner for {base_code} / {region_name}");
+                &file.countries[0].code
+            }
+        };
         let cid = *index
             .get(target_code)
             .unwrap_or_else(|| panic!("unknown {key} country code {target_code}"));
@@ -215,14 +301,14 @@ fn load_file_scenario(scenario: Scenario, source: &str, key: &str) -> ScenarioSe
     }
 
     for pair in &file.extra_sea_links {
-        let find = |name: &str| {
-            base.regions
-                .iter()
-                .position(|r| r.name == name)
-                .unwrap_or_else(|| panic!("unknown region for sea link: {name}"))
+        let find = |name: &str| base.regions.iter().position(|r| r.name == name);
+        let (Some(a), Some(b)) = (find(&pair[0]), find(&pair[1])) else {
+            eprintln!(
+                "scenario {key}: unknown region for sea link: {} / {}",
+                pair[0], pair[1]
+            );
+            continue;
         };
-        let a = find(&pair[0]);
-        let b = find(&pair[1]);
         if !data.sea_adj[a].contains(&b) {
             data.sea_adj[a].push(b);
             data.sea_adj[b].push(a);

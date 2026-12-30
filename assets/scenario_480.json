@@ -1,0 +1,392 @@
+{
+  "title": "Европа 480",
+  "start_year": 480,
+  "start_month": 1,
+  "start_day": 1,
+  "countries": [
+    {
+      "code": "ODO",
+      "name": "Королевство Одоакра (Италия)",
+      "ideology": "monarchy",
+      "color": "#d86161",
+      "capital_region": "Эмилия-Романья",
+      "capital_name": "Равенна"
+    },
+    {
+      "code": "BYZ",
+      "name": "Восточная Римская империя (Зенон)",
+      "ideology": "monarchy",
+      "color": "#41d86d",
+      "capital_region": "Стамбул",
+      "capital_name": "Константинополь"
+    },
+    {
+      "code": "SAS",
+      "name": "Государство Сасанидов",
+      "ideology": "monarchy",
+      "color": "#b077d8",
+      "capital_from": "IQ",
+      "capital_name": "Ктесифон"
+    },
+    {
+      "code": "VIS",
+      "name": "Королевство вестготов (Эврих)",
+      "ideology": "monarchy",
+      "color": "#b2a650",
+      "capital_region": "Окситания",
+      "capital_name": "Тулуза"
+    },
+    {
+      "code": "SUE",
+      "name": "Королевство свевов",
+      "ideology": "monarchy",
+      "color": "#359db2",
+      "capital_region": "Галисия",
+      "capital_name": "Брага"
+    },
+    {
+      "code": "BAS",
+      "name": "Баски и кантабры",
+      "ideology": "monarchy",
+      "color": "#b2628d",
+      "capital_region": "Страна Басков",
+      "capital_name": "Памплона"
+    },
+    {
+      "code": "VAN",
+      "name": "Королевство вандалов",
+      "ideology": "monarchy",
+      "color": "#8ef26d",
+      "capital_from": "TN",
+      "capital_name": "Карфаген"
+    },
+    {
+      "code": "MAU",
+      "name": "Мавро-римские королевства",
+      "ideology": "monarchy",
+      "color": "#4f48f2",
+      "capital_from": "DZ",
+      "capital_name": "Альтава"
+    },
+    {
+      "code": "SYA",
+      "name": "Государство Сиагрия",
+      "ideology": "monarchy",
+      "color": "#f2a985",
+      "capital_from": "FR",
+      "capital_name": "Суасон"
+    },
+    {
+      "code": "FRK",
+      "name": "Франки",
+      "ideology": "monarchy",
+      "color": "#61d8ac",
+      "capital_from": "BE",
+      "capital_name": "Турне"
+    },
+    {
+      "code": "BUR",
+      "name": "Королевство бургундов",
+      "ideology": "monarchy",
+      "color": "#cc41d8",
+      "capital_region": "Овернь — Рона — Альпы",
+      "capital_name": "Лион"
+    },
+    {
+      "code": "ALE",
+      "name": "Алеманны",
+      "ideology": "monarchy",
+      "color": "#c4d877",
+      "capital_region": "Баден-Вюртемберг",
+      "capital_name": "Страсбург"
+    },
+    {
+      "code": "BRE",
+      "name": "Бритты Арморики",
+      "ideology": "monarchy",
+      "color": "#5081b2",
+      "capital_region": "Бретань",
+      "capital_name": "Ванн"
+    },
+    {
+      "code": "GRM",
+      "name": "Германские племена (саксы, тюринги)",
+      "ideology": "monarchy",
+      "color": "#b2354f",
+      "capital_from": "DE",
+      "capital_name": "Эрфурт"
+    },
+    {
+      "code": "DAN",
+      "name": "Даны и юты",
+      "ideology": "monarchy",
+      "color": "#62b269",
+      "capital_from": "DK",
+      "capital_name": "Лейре"
+    },
+    {
+      "code": "SWE",
+      "name": "Свеи и гёты",
+      "ideology": "monarchy",
+      "color": "#9f6df2",
+      "capital_from": "SE",
+      "capital_name": "Упсала"
+    },
+    {
+      "code": "NOR",
+      "name": "Племена Норвегии",
+      "ideology": "monarchy",
+      "color": "#f2ba48",
+      "capital_from": "NO",
+      "capital_name": "Тюнсберг"
+    },
+    {
+      "code": "BRI",
+      "name": "Бритты (постримская Британия)",
+      "ideology": "monarchy",
+      "color": "#85f2ed",
+      "capital_from": "GB",
+      "capital_name": "Лондиниум"
+    },
+    {
+      "code": "SXN",
+      "name": "Англосаксонские поселения",
+      "ideology": "monarchy",
+      "color": "#d861ba",
+      "capital_region": "Юго-Восточная Англия",
+      "capital_name": "Кент"
+    },
+    {
+      "code": "PIC",
+      "name": "Пикты и Дал Риата",
+      "ideology": "monarchy",
+      "color": "#86d841",
+      "capital_region": "Шотландия",
+      "capital_name": "Крейг-Фадрик"
+    },
+    {
+      "code": "IRL",
+      "name": "Ирландские королевства",
+      "ideology": "monarchy",
+      "color": "#7787d8",
+      "capital_from": "IE",
+      "capital_name": "Тара"
+    },
+    {
+      "code": "RUG",
+      "name": "Королевство ругов",
+      "ideology": "monarchy",
+      "color": "#b25c50",
+      "capital_from": "AT",
+      "capital_name": "Фавианис"
+    },
+    {
+      "code": "GEP",
+      "name": "Гепиды и соседние племена",
+      "ideology": "monarchy",
+      "color": "#35b269",
+      "capital_from": "HU",
+      "capital_name": "Партиск"
+    },
+    {
+      "code": "OST",
+      "name": "Остготы (Феодорих Амал)",
+      "ideology": "monarchy",
+      "color": "#9b62b2",
+      "capital_from": "BG",
+      "capital_name": "Новы"
+    },
+    {
+      "code": "DAL",
+      "name": "Далмация (Юлий Непот)",
+      "ideology": "monarchy",
+      "color": "#f1f26d",
+      "capital_region": "Сплитско-Далматинская жупания",
+      "capital_name": "Салона"
+    },
+    {
+      "code": "ESL",
+      "name": "Славянские и балтские племена",
+      "ideology": "monarchy",
+      "color": "#48c0f2",
+      "capital_from": "PL",
+      "capital_name": "Центр племён"
+    },
+    {
+      "code": "BLG",
+      "name": "Болгары и остатки гуннов",
+      "ideology": "monarchy",
+      "color": "#f285b2",
+      "capital_region": "Краснодарский край",
+      "capital_name": "Фанагория"
+    },
+    {
+      "code": "FUG",
+      "name": "Финно-угорские племена",
+      "ideology": "monarchy",
+      "color": "#70d861",
+      "capital_region": "Ярославская область",
+      "capital_name": "Сарское городище"
+    },
+    {
+      "code": "HEP",
+      "name": "Эфталиты",
+      "ideology": "monarchy",
+      "color": "#5a41d8",
+      "capital_from": "AF",
+      "capital_name": "Балх"
+    },
+    {
+      "code": "NOM",
+      "name": "Кочевые племена степи",
+      "ideology": "monarchy",
+      "color": "#d8a477",
+      "capital_from": "KZ",
+      "capital_name": "Ставка"
+    },
+    {
+      "code": "GEO",
+      "name": "Иберия и Лазика",
+      "ideology": "monarchy",
+      "color": "#50b29a",
+      "capital_from": "GE",
+      "capital_name": "Мцхета"
+    }
+  ],
+  "base_map": {
+    "AF": "HEP",
+    "AL": "BYZ",
+    "AD": "VIS",
+    "AM": "SAS",
+    "AT": "RUG",
+    "AZ": "SAS",
+    "BE": "FRK",
+    "BY": "ESL",
+    "CH": "ALE",
+    "CY": "BYZ",
+    "CZ": "GRM",
+    "DE": "GRM",
+    "DK": "DAN",
+    "DZ": "MAU",
+    "EG": "BYZ",
+    "ES": "VIS",
+    "EE": "FUG",
+    "FI": "FUG",
+    "FR": "SYA",
+    "GB": "BRI",
+    "GE": "GEO",
+    "GR": "BYZ",
+    "HR": "DAL",
+    "HU": "GEP",
+    "IE": "IRL",
+    "IS": "NOR",
+    "IR": "SAS",
+    "IQ": "SAS",
+    "IT": "ODO",
+    "KZ": "NOM",
+    "XK": "BYZ",
+    "LV": "ESL",
+    "LB": "BYZ",
+    "LY": "VAN",
+    "LI": "ALE",
+    "LT": "ESL",
+    "LU": "FRK",
+    "MA": "MAU",
+    "MC": "VIS",
+    "MD": "BLG",
+    "MK": "BYZ",
+    "MT": "VAN",
+    "ME": "DAL",
+    "NL": "FRK",
+    "NO": "NOR",
+    "PL": "ESL",
+    "PT": "VIS",
+    "RO": "GEP",
+    "RU": "FUG",
+    "SM": "ODO",
+    "RS": "BYZ",
+    "SK": "GRM",
+    "SI": "ODO",
+    "SE": "SWE",
+    "SY": "BYZ",
+    "TM": "HEP",
+    "TN": "VAN",
+    "TR": "BYZ",
+    "UA": "ESL",
+    "UZ": "HEP",
+    "BA": "DAL",
+    "BG": "OST"
+  },
+  "overrides": {
+    "RU": {
+      "Астраханская область": "BLG",
+      "Волгоградская область": "BLG",
+      "Калмыкия": "BLG",
+      "Ростовская область": "BLG",
+      "Краснодарский край": "BLG",
+      "Ставропольский край": "BLG",
+      "Дагестан": "SAS",
+      "Смоленская область": "ESL",
+      "Брянская область": "ESL",
+      "Курская область": "ESL",
+      "Орловская область": "ESL",
+      "Калужская область": "ESL",
+      "Белгородская область": "ESL",
+      "Калининградская область": "ESL"
+    },
+    "DE": {
+      "Баден-Вюртемберг": "ALE",
+      "Рейнланд-Пфальц": "FRK",
+      "Северный Рейн — Вестфалия": "FRK",
+      "Гессен": "FRK",
+      "Шлезвиг-Гольштейн": "DAN"
+    },
+    "GB": {
+      "Шотландия": "PIC",
+      "Юго-Восточная Англия": "SXN",
+      "Восточная Англия": "SXN"
+    },
+    "FR": {
+      "Гранд-Эст": "FRK",
+      "Новая Аквитания": "VIS",
+      "Окситания": "VIS",
+      "Прованс — Альпы — Лазурный берег": "VIS",
+      "Овернь — Рона — Альпы": "BUR",
+      "Бургундия — Франш-Конте": "BUR",
+      "Бретань": "BRE",
+      "Корсика": "VAN",
+      "О-де-Франс": "FRK"
+    },
+    "ES": {
+      "Галисия": "SUE",
+      "Страна Басков": "BAS",
+      "Наварра": "BAS",
+      "Кантабрия": "BAS",
+      "Балеарские острова": "VAN"
+    },
+    "IT": {
+      "Сардиния": "VAN"
+    },
+    "HR": {
+      "Истрийская жупания": "ODO"
+    },
+    "UA": {
+      "Одесская область": "BLG",
+      "Херсонская область": "BLG",
+      "Николаевская область": "BLG",
+      "Запорожская область": "BLG",
+      "Днепропетровская область": "BLG",
+      "Донецкая область": "BLG",
+      "Луганская область": "BLG",
+      "Автономная Республика Крым": "BLG",
+      "Севастополь": "BYZ"
+    }
+  },
+  "extra_sea_links": [
+    [
+      "Па-де-Кале",
+      "Юго-Восточная Англия"
+    ]
+  ],
+  "wars": []
+}

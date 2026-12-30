@@ -1,0 +1,524 @@
+{
+  "title": "Европа 1548",
+  "start_year": 1548,
+  "start_month": 1,
+  "start_day": 1,
+  "countries": [
+    {
+      "code": "FRA",
+      "name": "Королевство Франция",
+      "ideology": "monarchy",
+      "color": "#3f6fb5",
+      "capital_from": "FR",
+      "capital_name": "Париж"
+    },
+    {
+      "code": "ENG",
+      "name": "Королевство Англия",
+      "ideology": "monarchy",
+      "color": "#c44b5a",
+      "capital_from": "GB",
+      "capital_name": "Лондон"
+    },
+    {
+      "code": "SCO",
+      "name": "Королевство Шотландия",
+      "ideology": "monarchy",
+      "color": "#5f7fcf",
+      "capital_region": "Шотландия",
+      "capital_name": "Эдинбург"
+    },
+    {
+      "code": "SPA",
+      "name": "Империя Карла V (Испания и Нидерланды)",
+      "ideology": "monarchy",
+      "color": "#cf7a2e",
+      "capital_from": "ES",
+      "capital_name": "Мадрид"
+    },
+    {
+      "code": "HAB",
+      "name": "Габсбургские земли (Фердинанд I)",
+      "ideology": "monarchy",
+      "color": "#e8c76a",
+      "capital_from": "AT",
+      "capital_name": "Вена"
+    },
+    {
+      "code": "HRE",
+      "name": "Германские княжества (Империя)",
+      "ideology": "monarchy",
+      "color": "#b07ab8",
+      "capital_region": "Гессен",
+      "capital_name": "Франкфурт"
+    },
+    {
+      "code": "PRD",
+      "name": "Прусское герцогство",
+      "ideology": "monarchy",
+      "color": "#6f7fa8",
+      "capital_region": "Калининградская область",
+      "capital_name": "Кёнигсберг"
+    },
+    {
+      "code": "PLC",
+      "name": "Польша и Литва",
+      "ideology": "monarchy",
+      "color": "#d99a3f",
+      "capital_region": "Малопольское воеводство",
+      "capital_name": "Краков"
+    },
+    {
+      "code": "LIV",
+      "name": "Ливонская конфедерация",
+      "ideology": "monarchy",
+      "color": "#9b6fb0",
+      "capital_from": "LV",
+      "capital_name": "Рига"
+    },
+    {
+      "code": "RUS",
+      "name": "Русское царство",
+      "ideology": "monarchy",
+      "color": "#4f9a6a",
+      "capital_region": "Москва",
+      "capital_name": "Москва"
+    },
+    {
+      "code": "KZN",
+      "name": "Казанское ханство",
+      "ideology": "monarchy",
+      "color": "#2a9d8f",
+      "capital_region": "Татарстан",
+      "capital_name": "Казань"
+    },
+    {
+      "code": "AST",
+      "name": "Астраханское ханство",
+      "ideology": "monarchy",
+      "color": "#7fb069",
+      "capital_region": "Астраханская область",
+      "capital_name": "Астрахань"
+    },
+    {
+      "code": "NOG",
+      "name": "Ногайская Орда",
+      "ideology": "monarchy",
+      "color": "#a1887f",
+      "capital_region": "Республика Башкортостан",
+      "capital_name": "Сарайчик"
+    },
+    {
+      "code": "SIB",
+      "name": "Сибирь (ханство и племена)",
+      "ideology": "monarchy",
+      "color": "#6b9080",
+      "capital_region": "Тюменская область",
+      "capital_name": "Кашлык"
+    },
+    {
+      "code": "KHA",
+      "name": "Крымское ханство",
+      "ideology": "monarchy",
+      "color": "#c9a66b",
+      "capital_region": "Автономная Республика Крым",
+      "capital_name": "Бахчисарай"
+    },
+    {
+      "code": "SWE",
+      "name": "Швеция",
+      "ideology": "monarchy",
+      "color": "#5fa8d3",
+      "capital_from": "SE",
+      "capital_name": "Стокгольм"
+    },
+    {
+      "code": "DEN",
+      "name": "Дания-Норвегия",
+      "ideology": "monarchy",
+      "color": "#b84a62",
+      "capital_from": "DK",
+      "capital_name": "Копенгаген"
+    },
+    {
+      "code": "POR",
+      "name": "Португалия",
+      "ideology": "monarchy",
+      "color": "#3f9b8f",
+      "capital_from": "PT",
+      "capital_name": "Лиссабон"
+    },
+    {
+      "code": "VEN",
+      "name": "Венецианская республика",
+      "ideology": "democracy",
+      "color": "#e07a5f",
+      "capital_region": "Венето",
+      "capital_name": "Венеция"
+    },
+    {
+      "code": "GEN",
+      "name": "Генуэзская республика",
+      "ideology": "democracy",
+      "color": "#8f5fb0",
+      "capital_region": "Лигурия",
+      "capital_name": "Генуя"
+    },
+    {
+      "code": "PAP",
+      "name": "Папская область",
+      "ideology": "monarchy",
+      "color": "#d8d36a",
+      "capital_region": "Лацио",
+      "capital_name": "Рим"
+    },
+    {
+      "code": "TUS",
+      "name": "Герцогство Флорентийское",
+      "ideology": "monarchy",
+      "color": "#bc6a4e",
+      "capital_region": "Тоскана",
+      "capital_name": "Флоренция"
+    },
+    {
+      "code": "RAG",
+      "name": "Республика Рагуза",
+      "ideology": "democracy",
+      "color": "#f2b45a",
+      "capital_region": "Дубровницко-Неретванская жупания",
+      "capital_name": "Рагуза"
+    },
+    {
+      "code": "SUI",
+      "name": "Швейцарский союз",
+      "ideology": "democracy",
+      "color": "#e76f51",
+      "capital_from": "CH",
+      "capital_name": "Берн"
+    },
+    {
+      "code": "SMR",
+      "name": "Сан-Марино",
+      "ideology": "democracy",
+      "color": "#bc4b51",
+      "capital_from": "SM",
+      "capital_name": "Сан-Марино"
+    },
+    {
+      "code": "TRA",
+      "name": "Трансильвания (Восточная Венгрия)",
+      "ideology": "monarchy",
+      "color": "#7d9b4f",
+      "capital_region": "Алба",
+      "capital_name": "Алба-Юлия"
+    },
+    {
+      "code": "WAL",
+      "name": "Валахия",
+      "ideology": "monarchy",
+      "color": "#c06c84",
+      "capital_region": "Дымбовица",
+      "capital_name": "Тырговиште"
+    },
+    {
+      "code": "MOL",
+      "name": "Молдавия",
+      "ideology": "monarchy",
+      "color": "#4f7f9a",
+      "capital_region": "Сучава",
+      "capital_name": "Сучава"
+    },
+    {
+      "code": "OTT",
+      "name": "Османская империя",
+      "ideology": "monarchy",
+      "color": "#8a6f4d",
+      "capital_region": "Стамбул",
+      "capital_name": "Стамбул"
+    },
+    {
+      "code": "MAL",
+      "name": "Мальтийский орден",
+      "ideology": "monarchy",
+      "color": "#e0e0e0",
+      "capital_from": "MT",
+      "capital_name": "Биргу"
+    },
+    {
+      "code": "GEO",
+      "name": "Грузинские царства",
+      "ideology": "monarchy",
+      "color": "#a05f5f",
+      "capital_from": "GE",
+      "capital_name": "Кутаиси"
+    },
+    {
+      "code": "PER",
+      "name": "Персия (Сефевиды)",
+      "ideology": "monarchy",
+      "color": "#7d5ba6",
+      "capital_from": "IR",
+      "capital_name": "Тебриз"
+    },
+    {
+      "code": "AFG",
+      "name": "Кабул (Тимуриды)",
+      "ideology": "monarchy",
+      "color": "#5b8c85",
+      "capital_from": "AF",
+      "capital_name": "Кабул"
+    },
+    {
+      "code": "CEN",
+      "name": "Бухара и Хива (Шейбаниды)",
+      "ideology": "monarchy",
+      "color": "#b5838d",
+      "capital_from": "UZ",
+      "capital_name": "Бухара"
+    },
+    {
+      "code": "KAZ",
+      "name": "Казахское ханство",
+      "ideology": "monarchy",
+      "color": "#6aa67a",
+      "capital_from": "KZ",
+      "capital_name": "Туркестан"
+    },
+    {
+      "code": "MOR",
+      "name": "Марокко (Саадиды)",
+      "ideology": "monarchy",
+      "color": "#a68a64",
+      "capital_from": "MA",
+      "capital_name": "Фес"
+    },
+    {
+      "code": "ALG",
+      "name": "Алжир (османское бейлербейство)",
+      "ideology": "monarchy",
+      "color": "#5f8a6e",
+      "capital_from": "DZ",
+      "capital_name": "Алжир"
+    },
+    {
+      "code": "TUN",
+      "name": "Хафсидский Тунис",
+      "ideology": "monarchy",
+      "color": "#d9a441",
+      "capital_from": "TN",
+      "capital_name": "Тунис"
+    }
+  ],
+  "base_map": {
+    "AF": "AFG",
+    "AL": "OTT",
+    "AD": "SPA",
+    "AM": "PER",
+    "AT": "HAB",
+    "AZ": "PER",
+    "BE": "SPA",
+    "BY": "PLC",
+    "CH": "SUI",
+    "CY": "VEN",
+    "CZ": "HAB",
+    "DE": "HRE",
+    "DK": "DEN",
+    "DZ": "ALG",
+    "EG": "OTT",
+    "ES": "SPA",
+    "EE": "LIV",
+    "FI": "SWE",
+    "FR": "FRA",
+    "GB": "ENG",
+    "GE": "GEO",
+    "GR": "OTT",
+    "HR": "HAB",
+    "HU": "OTT",
+    "IE": "ENG",
+    "IS": "DEN",
+    "IR": "PER",
+    "IQ": "OTT",
+    "IT": "PAP",
+    "KZ": "KAZ",
+    "XK": "OTT",
+    "LV": "LIV",
+    "LB": "OTT",
+    "LY": "OTT",
+    "LI": "HRE",
+    "LT": "PLC",
+    "LU": "SPA",
+    "MA": "MOR",
+    "MC": "SPA",
+    "MD": "MOL",
+    "MK": "OTT",
+    "MT": "MAL",
+    "ME": "OTT",
+    "NL": "SPA",
+    "NO": "DEN",
+    "PL": "PLC",
+    "PT": "POR",
+    "RO": "WAL",
+    "RU": "RUS",
+    "SM": "SMR",
+    "RS": "OTT",
+    "SK": "HAB",
+    "SI": "HAB",
+    "SE": "SWE",
+    "SY": "OTT",
+    "TM": "CEN",
+    "TN": "TUN",
+    "TR": "OTT",
+    "UA": "PLC",
+    "UZ": "CEN",
+    "BA": "OTT",
+    "BG": "OTT"
+  },
+  "overrides": {
+    "RU": {
+      "Тюменская область": "SIB",
+      "Омская область": "SIB",
+      "Новосибирская область": "SIB",
+      "Томская область": "SIB",
+      "Красноярский край": "SIB",
+      "Иркутская область": "SIB",
+      "Республика Саха (Якутия)": "SIB",
+      "Забайкальский край": "SIB",
+      "Республика Бурятия": "SIB",
+      "Хабаровский край": "SIB",
+      "Приморский край": "SIB",
+      "Амурская область": "SIB",
+      "Камчатский край": "SIB",
+      "Сахалинская область": "SIB",
+      "Магаданская область": "SIB",
+      "Чукотский автономный округ": "SIB",
+      "Алтайский край": "SIB",
+      "Кемеровская область": "SIB",
+      "Республика Алтай": "SIB",
+      "Республика Тыва": "SIB",
+      "Республика Хакасия": "SIB",
+      "Ханты-Мансийский автономный округ": "SIB",
+      "Ямало-Ненецкий автономный округ": "SIB",
+      "Курганская область": "SIB",
+      "Татарстан": "KZN",
+      "Чувашия": "KZN",
+      "Марий Эл": "KZN",
+      "Астраханская область": "AST",
+      "Республика Башкортостан": "NOG",
+      "Оренбургская область": "NOG",
+      "Калмыкия": "NOG",
+      "Калининградская область": "PRD"
+    },
+    "DE": {
+      "Шлезвиг-Гольштейн": "DEN"
+    },
+    "GB": {
+      "Шотландия": "SCO"
+    },
+    "PL": {
+      "Нижнесилезское воеводство": "HAB",
+      "Опольское воеводство": "HAB",
+      "Силезское воеводство": "HAB",
+      "Варминско-Мазурское воеводство": "PRD",
+      "Западно-Поморское воеводство": "HRE",
+      "Любушское воеводство": "HRE"
+    },
+    "IT": {
+      "Пьемонт": "FRA",
+      "Валле-д’Аоста": "FRA",
+      "Ломбардия": "SPA",
+      "Трентино-Альто-Адидже": "HAB",
+      "Венето": "VEN",
+      "Фриули-Венеция-Джулия": "VEN",
+      "Тоскана": "TUS",
+      "Лигурия": "GEN",
+      "Кампания": "SPA",
+      "Абруццо": "SPA",
+      "Молизе": "SPA",
+      "Апулия": "SPA",
+      "Базиликата": "SPA",
+      "Калабрия": "SPA",
+      "Сардиния": "SPA",
+      "Сицилия": "SPA"
+    },
+    "FR": {
+      "Корсика": "GEN"
+    },
+    "HR": {
+      "Истрийская жупания": "VEN",
+      "Задарская жупания": "VEN",
+      "Шибенско-Книнская жупания": "VEN",
+      "Сплитско-Далматинская жупания": "VEN",
+      "Дубровницко-Неретванская жупания": "RAG",
+      "Осиецко-Бараньская жупания": "OTT",
+      "Вуковарско-Сремская жупания": "OTT",
+      "Пожешко-Славонская жупания": "OTT",
+      "Бродско-Посавская жупания": "OTT"
+    },
+    "ME": {
+      "Котор": "VEN"
+    },
+    "GR": {
+      "Крит": "VEN",
+      "Ионические острова": "VEN"
+    },
+    "UA": {
+      "Закарпатская область": "HAB",
+      "Черновицкая область": "MOL",
+      "Одесская область": "KHA",
+      "Херсонская область": "KHA",
+      "Запорожская область": "KHA",
+      "Николаевская область": "KHA",
+      "Автономная Республика Крым": "KHA",
+      "Севастополь": "KHA",
+      "Черниговская область": "RUS",
+      "Сумская область": "RUS",
+      "Харьковская область": "RUS",
+      "Луганская область": "KHA",
+      "Донецкая область": "KHA",
+      "Полтавская область": "KHA",
+      "Днепропетровская область": "KHA"
+    },
+    "RO": {
+      "Алба": "TRA",
+      "Арад": "TRA",
+      "Бихор": "TRA",
+      "Бистрица-Нэсэуд": "TRA",
+      "Брашов": "TRA",
+      "Клуж": "TRA",
+      "Ковасна": "TRA",
+      "Харгита": "TRA",
+      "Хунедоара": "TRA",
+      "Марамуреш": "TRA",
+      "Муреш": "TRA",
+      "Сэлаж": "TRA",
+      "Сату-Маре": "TRA",
+      "Сибиу": "TRA",
+      "Яссы": "MOL",
+      "Нямц": "MOL",
+      "Сучава": "MOL",
+      "Ботошани": "MOL",
+      "Васлуй": "MOL",
+      "Бакэу": "MOL",
+      "Галац": "MOL"
+    },
+    "HU": {
+      "Дьёр-Мошон-Шопрон": "HAB",
+      "Ваш": "HAB",
+      "Веспрем": "HAB",
+      "Комаром-Эстергом": "HAB",
+      "Ноград": "HAB",
+      "Хевеш": "HAB",
+      "Боршод-Абауй-Земплен": "HAB",
+      "Зала": "HAB",
+      "Хайду-Бихар": "TRA",
+      "Саболч-Сатмар-Берег": "TRA"
+    }
+  },
+  "extra_sea_links": [
+    [
+      "Па-де-Кале",
+      "Юго-Восточная Англия"
+    ]
+  ],
+  "wars": []
+}

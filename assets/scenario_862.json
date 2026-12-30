@@ -1,0 +1,532 @@
+{
+  "title": "Европа 862",
+  "start_year": 862,
+  "start_month": 1,
+  "start_day": 1,
+  "countries": [
+    {
+      "code": "WFR",
+      "name": "Западно-Франкское королевство",
+      "ideology": "monarchy",
+      "color": "#d86161",
+      "capital_from": "FR",
+      "capital_name": "Компьень"
+    },
+    {
+      "code": "LOT",
+      "name": "Срединное королевство (Лотарь II)",
+      "ideology": "monarchy",
+      "color": "#41d86d",
+      "capital_from": "NL",
+      "capital_name": "Аахен"
+    },
+    {
+      "code": "EFR",
+      "name": "Восточно-Франкское королевство",
+      "ideology": "monarchy",
+      "color": "#b077d8",
+      "capital_from": "DE",
+      "capital_name": "Регенсбург"
+    },
+    {
+      "code": "MRV",
+      "name": "Великая Моравия",
+      "ideology": "monarchy",
+      "color": "#b2a650",
+      "capital_from": "CZ",
+      "capital_name": "Велеград"
+    },
+    {
+      "code": "PAN",
+      "name": "Блатенское княжество (Паннония)",
+      "ideology": "monarchy",
+      "color": "#359db2",
+      "capital_from": "HU",
+      "capital_name": "Мосабург"
+    },
+    {
+      "code": "CRO",
+      "name": "Хорватское княжество",
+      "ideology": "monarchy",
+      "color": "#b2628d",
+      "capital_from": "HR",
+      "capital_name": "Нин"
+    },
+    {
+      "code": "SER",
+      "name": "Сербское княжество",
+      "ideology": "monarchy",
+      "color": "#8ef26d",
+      "capital_from": "BA",
+      "capital_name": "Рас"
+    },
+    {
+      "code": "BUL",
+      "name": "Болгарское царство",
+      "ideology": "monarchy",
+      "color": "#4f48f2",
+      "capital_from": "BG",
+      "capital_name": "Плиска"
+    },
+    {
+      "code": "BYZ",
+      "name": "Византийская империя",
+      "ideology": "monarchy",
+      "color": "#f2a985",
+      "capital_region": "Стамбул",
+      "capital_name": "Константинополь"
+    },
+    {
+      "code": "CRT",
+      "name": "Критский эмират",
+      "ideology": "monarchy",
+      "color": "#61d8ac",
+      "capital_region": "Крит",
+      "capital_name": "Хандак"
+    },
+    {
+      "code": "ITK",
+      "name": "Королевство Италия (Людовик II)",
+      "ideology": "monarchy",
+      "color": "#cc41d8",
+      "capital_region": "Ломбардия",
+      "capital_name": "Павия"
+    },
+    {
+      "code": "PAP",
+      "name": "Папская область",
+      "ideology": "monarchy",
+      "color": "#c4d877",
+      "capital_region": "Лацио",
+      "capital_name": "Рим"
+    },
+    {
+      "code": "BEN",
+      "name": "Княжество Беневенто",
+      "ideology": "monarchy",
+      "color": "#5081b2",
+      "capital_region": "Кампания",
+      "capital_name": "Беневенто"
+    },
+    {
+      "code": "VEN",
+      "name": "Венецианское герцогство",
+      "ideology": "monarchy",
+      "color": "#b2354f",
+      "capital_region": "Венето",
+      "capital_name": "Маламокко"
+    },
+    {
+      "code": "CRD",
+      "name": "Кордовский эмират",
+      "ideology": "monarchy",
+      "color": "#62b269",
+      "capital_region": "Андалусия",
+      "capital_name": "Кордова"
+    },
+    {
+      "code": "AST",
+      "name": "Королевство Астурия",
+      "ideology": "monarchy",
+      "color": "#9f6df2",
+      "capital_region": "Астурия",
+      "capital_name": "Овьедо"
+    },
+    {
+      "code": "NAV",
+      "name": "Королевство Памплона",
+      "ideology": "monarchy",
+      "color": "#f2ba48",
+      "capital_region": "Наварра",
+      "capital_name": "Памплона"
+    },
+    {
+      "code": "BRE",
+      "name": "Бретонское королевство",
+      "ideology": "monarchy",
+      "color": "#85f2ed",
+      "capital_region": "Бретань",
+      "capital_name": "Ванн"
+    },
+    {
+      "code": "ANG",
+      "name": "Англосаксонские королевства",
+      "ideology": "monarchy",
+      "color": "#d861ba",
+      "capital_from": "GB",
+      "capital_name": "Винчестер"
+    },
+    {
+      "code": "WLS",
+      "name": "Валлийские королевства",
+      "ideology": "monarchy",
+      "color": "#86d841",
+      "capital_region": "Уэльс",
+      "capital_name": "Абербиу"
+    },
+    {
+      "code": "PIC",
+      "name": "Пикты и Дал Риата (Альба)",
+      "ideology": "monarchy",
+      "color": "#7787d8",
+      "capital_region": "Шотландия",
+      "capital_name": "Фортевиот"
+    },
+    {
+      "code": "IRL",
+      "name": "Ирландские королевства",
+      "ideology": "monarchy",
+      "color": "#b25c50",
+      "capital_from": "IE",
+      "capital_name": "Тара"
+    },
+    {
+      "code": "DEN",
+      "name": "Датское королевство",
+      "ideology": "monarchy",
+      "color": "#35b269",
+      "capital_from": "DK",
+      "capital_name": "Роскилле"
+    },
+    {
+      "code": "SWE",
+      "name": "Свеи и гёты",
+      "ideology": "monarchy",
+      "color": "#9b62b2",
+      "capital_from": "SE",
+      "capital_name": "Бирка"
+    },
+    {
+      "code": "NOR",
+      "name": "Норвежские королевства",
+      "ideology": "monarchy",
+      "color": "#f1f26d",
+      "capital_from": "NO",
+      "capital_name": "Тюнсберг"
+    },
+    {
+      "code": "FIN",
+      "name": "Финские племена",
+      "ideology": "monarchy",
+      "color": "#48c0f2",
+      "capital_from": "FI",
+      "capital_name": "Турку"
+    },
+    {
+      "code": "RUS",
+      "name": "Русь (Рюрик)",
+      "ideology": "monarchy",
+      "color": "#f285b2",
+      "capital_region": "Ленинградская область",
+      "capital_name": "Ладога"
+    },
+    {
+      "code": "SLV",
+      "name": "Восточнославянские племена",
+      "ideology": "monarchy",
+      "color": "#70d861",
+      "capital_from": "BY",
+      "capital_name": "Киев"
+    },
+    {
+      "code": "BAL",
+      "name": "Балтские и финские племена",
+      "ideology": "monarchy",
+      "color": "#5a41d8",
+      "capital_from": "LT",
+      "capital_name": "Янтарный берег"
+    },
+    {
+      "code": "WSL",
+      "name": "Западнославянские племена",
+      "ideology": "monarchy",
+      "color": "#d8a477",
+      "capital_from": "PL",
+      "capital_name": "Гнезно"
+    },
+    {
+      "code": "KHZ",
+      "name": "Хазарский каганат",
+      "ideology": "monarchy",
+      "color": "#50b29a",
+      "capital_region": "Астраханская область",
+      "capital_name": "Итиль"
+    },
+    {
+      "code": "VBU",
+      "name": "Волжская Булгария",
+      "ideology": "monarchy",
+      "color": "#b235ac",
+      "capital_region": "Татарстан",
+      "capital_name": "Булгар"
+    },
+    {
+      "code": "MGY",
+      "name": "Мадьяры (Этелькёз)",
+      "ideology": "monarchy",
+      "color": "#97b262",
+      "capital_from": "MD",
+      "capital_name": "Этелькёз"
+    },
+    {
+      "code": "TUR",
+      "name": "Печенеги и огузы",
+      "ideology": "monarchy",
+      "color": "#6d9ef2",
+      "capital_from": "KZ",
+      "capital_name": "Орда"
+    },
+    {
+      "code": "FUG",
+      "name": "Финно-угорские и сибирские племена",
+      "ideology": "monarchy",
+      "color": "#f24856",
+      "capital_region": "Тюменская область",
+      "capital_name": "Белоозеро"
+    },
+    {
+      "code": "ABB",
+      "name": "Аббасидский халифат",
+      "ideology": "monarchy",
+      "color": "#85f29c",
+      "capital_from": "IQ",
+      "capital_name": "Багдад"
+    },
+    {
+      "code": "ARM",
+      "name": "Армянское княжество (Багратиды)",
+      "ideology": "monarchy",
+      "color": "#9d61d8",
+      "capital_from": "AM",
+      "capital_name": "Ширакаван"
+    },
+    {
+      "code": "GEO",
+      "name": "Грузинские княжества",
+      "ideology": "monarchy",
+      "color": "#d8b941",
+      "capital_from": "GE",
+      "capital_name": "Мцхета"
+    },
+    {
+      "code": "TAH",
+      "name": "Тахириды (Хорасан)",
+      "ideology": "monarchy",
+      "color": "#77d0d8",
+      "capital_from": "TM",
+      "capital_name": "Нишапур"
+    },
+    {
+      "code": "AGH",
+      "name": "Аглабиды (Ифрикия)",
+      "ideology": "monarchy",
+      "color": "#b2508d",
+      "capital_from": "TN",
+      "capital_name": "Кайруан"
+    },
+    {
+      "code": "IDR",
+      "name": "Идрисиды (Фес)",
+      "ideology": "monarchy",
+      "color": "#5eb235",
+      "capital_from": "MA",
+      "capital_name": "Фес"
+    },
+    {
+      "code": "RST",
+      "name": "Рустамиды (Тахерт)",
+      "ideology": "monarchy",
+      "color": "#6265b2",
+      "capital_from": "DZ",
+      "capital_name": "Тахерт"
+    }
+  ],
+  "base_map": {
+    "AF": "TAH",
+    "AL": "BYZ",
+    "AD": "WFR",
+    "AM": "ARM",
+    "AT": "EFR",
+    "AZ": "ABB",
+    "BE": "LOT",
+    "BY": "SLV",
+    "CH": "EFR",
+    "CY": "BYZ",
+    "CZ": "MRV",
+    "DE": "EFR",
+    "DK": "DEN",
+    "DZ": "RST",
+    "EG": "ABB",
+    "ES": "CRD",
+    "EE": "BAL",
+    "FI": "FIN",
+    "FR": "WFR",
+    "GB": "ANG",
+    "GE": "GEO",
+    "GR": "BYZ",
+    "HR": "CRO",
+    "HU": "PAN",
+    "IE": "IRL",
+    "IS": "NOR",
+    "IR": "ABB",
+    "IQ": "ABB",
+    "IT": "ITK",
+    "KZ": "TUR",
+    "XK": "BUL",
+    "LV": "BAL",
+    "LB": "ABB",
+    "LY": "AGH",
+    "LI": "EFR",
+    "LT": "BAL",
+    "LU": "LOT",
+    "MA": "IDR",
+    "MC": "WFR",
+    "MD": "MGY",
+    "MK": "BUL",
+    "MT": "BYZ",
+    "ME": "SER",
+    "NL": "LOT",
+    "NO": "NOR",
+    "PL": "WSL",
+    "PT": "CRD",
+    "RO": "BUL",
+    "RU": "FUG",
+    "SM": "ITK",
+    "RS": "SER",
+    "SK": "MRV",
+    "SI": "EFR",
+    "SE": "SWE",
+    "SY": "ABB",
+    "TM": "TAH",
+    "TN": "AGH",
+    "TR": "BYZ",
+    "UA": "SLV",
+    "UZ": "TAH",
+    "BA": "SER",
+    "BG": "BUL"
+  },
+  "overrides": {
+    "RU": {
+      "Ленинградская область": "RUS",
+      "Санкт-Петербург": "RUS",
+      "Новгородская область": "RUS",
+      "Псковская область": "RUS",
+      "Смоленская область": "SLV",
+      "Брянская область": "SLV",
+      "Курская область": "SLV",
+      "Орловская область": "SLV",
+      "Калужская область": "SLV",
+      "Тульская область": "SLV",
+      "Московская область": "SLV",
+      "Москва": "SLV",
+      "Татарстан": "VBU",
+      "Чувашия": "VBU",
+      "Ульяновская область": "VBU",
+      "Самарская область": "VBU",
+      "Астраханская область": "KHZ",
+      "Волгоградская область": "KHZ",
+      "Калмыкия": "KHZ",
+      "Ростовская область": "KHZ",
+      "Краснодарский край": "KHZ",
+      "Ставропольский край": "KHZ",
+      "Дагестан": "KHZ",
+      "Чечня": "KHZ",
+      "Саратовская область": "KHZ",
+      "Воронежская область": "KHZ",
+      "Республика Башкортостан": "TUR",
+      "Оренбургская область": "TUR",
+      "Калининградская область": "BAL"
+    },
+    "DE": {
+      "Бранденбург": "WSL",
+      "Берлин": "WSL",
+      "Мекленбург-Передняя Померания": "WSL",
+      "Шлезвиг-Гольштейн": "DEN"
+    },
+    "PL": {},
+    "GB": {
+      "Шотландия": "PIC",
+      "Уэльс": "WLS"
+    },
+    "FR": {
+      "Бретань": "BRE",
+      "Гранд-Эст": "LOT",
+      "Прованс — Альпы — Лазурный берег": "LOT",
+      "Бургундия — Франш-Конте": "LOT",
+      "Овернь — Рона — Альпы": "LOT"
+    },
+    "ES": {
+      "Каталония": "WFR",
+      "Астурия": "AST",
+      "Галисия": "AST",
+      "Кантабрия": "AST",
+      "Кастилия и Леон": "AST",
+      "Наварра": "NAV",
+      "Страна Басков": "NAV"
+    },
+    "IT": {
+      "Венето": "VEN",
+      "Лацио": "PAP",
+      "Умбрия": "PAP",
+      "Марке": "PAP",
+      "Эмилия-Романья": "PAP",
+      "Кампания": "BEN",
+      "Абруццо": "BEN",
+      "Молизе": "BEN",
+      "Апулия": "BEN",
+      "Базиликата": "BEN",
+      "Калабрия": "BYZ",
+      "Сардиния": "BYZ",
+      "Сицилия": "AGH"
+    },
+    "HR": {
+      "Истрийская жупания": "ITK"
+    },
+    "GR": {
+      "Крит": "CRT"
+    },
+    "TR": {
+      "Диярбакыр": "ABB",
+      "Мардин": "ABB",
+      "Шанлыурфа": "ABB",
+      "Адыяман": "ABB",
+      "Бингёль": "ABB",
+      "Ван": "ABB",
+      "Хаккари": "ABB",
+      "Муш": "ABB",
+      "Сиирт": "ABB",
+      "Битлис": "ABB",
+      "Ширнак": "ABB"
+    },
+    "UA": {
+      "Закарпатская область": "MRV",
+      "Черновицкая область": "MGY",
+      "Одесская область": "MGY",
+      "Херсонская область": "MGY",
+      "Николаевская область": "MGY",
+      "Запорожская область": "KHZ",
+      "Днепропетровская область": "KHZ",
+      "Донецкая область": "KHZ",
+      "Луганская область": "KHZ",
+      "Харьковская область": "KHZ",
+      "Автономная Республика Крым": "KHZ",
+      "Севастополь": "BYZ"
+    },
+    "RO": {
+      "Яссы": "MGY",
+      "Нямц": "MGY",
+      "Сучава": "MGY",
+      "Ботошани": "MGY",
+      "Васлуй": "MGY",
+      "Бакэу": "MGY",
+      "Галац": "MGY"
+    }
+  },
+  "extra_sea_links": [
+    [
+      "Па-де-Кале",
+      "Юго-Восточная Англия"
+    ]
+  ],
+  "wars": []
+}
