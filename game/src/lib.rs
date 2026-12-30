@@ -379,6 +379,9 @@ impl Game {
             Scenario::Europe1939 => {
                 "1 сентября 1939 года. Третий рейх напал на Польшу — Европа вступает в войну."
             }
+            Scenario::Napoleonic1812 => {
+                "24 июня 1812 года. Великая армия Наполеона перешла Неман — началась война с Россией."
+            }
         };
         game.log(EventKind::Info, intro.to_string());
 
@@ -2182,6 +2185,81 @@ mod tests {
         assert_eq!(g.owner[region("Тегеран")], Some(country_id(&g, "IRN")));
         assert_eq!(g.owner[region("Багдад")], Some(country_id(&g, "IRQ")));
         assert_eq!(g.owner[region("Герат")], Some(country_id(&g, "AFG")));
+    }
+
+    #[test]
+    fn scenario_1812_starts_with_borders_and_opening_wars() {
+        let mut g = Game::new_scenario(42, Scenario::Napoleonic1812);
+        assert_eq!(g.data.countries.len(), 25);
+        assert!(
+            g.countries
+                .iter()
+                .enumerate()
+                .all(|(cid, c)| c.alive && !g.owned[cid].is_empty() && c.capital.is_some()),
+            "every 1812 country should own land and have a capital"
+        );
+        assert_eq!(g.date_string(), "24 июня 1812");
+
+        let fra = country_id(&g, "FRA");
+        let rus = country_id(&g, "RUS");
+        let gbr = country_id(&g, "GBR");
+        let aut = country_id(&g, "AUT");
+        let pru = country_id(&g, "PRU");
+        let war = country_id(&g, "WAR");
+        let esp = country_id(&g, "ESP");
+        assert!(g.is_at_war(fra, rus));
+        assert!(g.is_at_war(fra, gbr));
+        assert!(g.is_at_war(fra, esp));
+        assert!(g.is_at_war(pru, rus));
+        assert_eq!(g.wars.len(), 4, "every opening war should have contact");
+        assert!(
+            g.wars.values().all(|w| !w.fronts.is_empty()),
+            "opening fronts should already be visible while paused"
+        );
+        assert!(g.events.iter().any(|e| e.kind == EventKind::War));
+        assert!(
+            !g.events
+                .iter()
+                .any(|e| e.text.contains("не имеют общей границы")),
+            "opening wars should not be skipped for missing contact"
+        );
+
+        let region = |name: &str| {
+            g.data
+                .regions
+                .iter()
+                .position(|r| r.name == name)
+                .unwrap_or_else(|| panic!("region {name} not found"))
+        };
+        assert_eq!(g.owner[region("Подляское воеводство")], Some(fra));
+        assert_eq!(g.owner[region("Каталония")], Some(fra));
+        assert_eq!(g.owner[region("Москва")], Some(rus));
+        assert_eq!(g.owner[region("Санкт-Петербург")], Some(rus));
+        assert_eq!(g.owner[region("Большой Лондон")], Some(gbr));
+        assert_eq!(g.owner[region("Вена")], Some(aut));
+        assert_eq!(g.owner[region("Берлин")], Some(pru));
+        assert_eq!(g.owner[region("Мазовецкое воеводство")], Some(war));
+
+        assert_eq!(g.countries[fra].name, "Французская империя");
+        assert_eq!(g.countries[rus].name, "Российская империя");
+        assert_eq!(g.countries[fra].capital_name, "Париж");
+        assert_eq!(g.countries[rus].capital_name, "Санкт-Петербург");
+        assert_eq!(g.countries[gbr].capital_name, "Лондон");
+        assert_eq!(g.countries[aut].capital_name, "Вена");
+        assert_eq!(g.countries[pru].capital_name, "Берлин");
+        assert_eq!(g.countries[war].capital_name, "Варшава");
+        assert_eq!(g.countries[fra].ideology, Ideology::Authoritarianism);
+        assert_eq!(g.countries[rus].ideology, Ideology::Monarchy);
+
+        let v0 = g.map_version;
+        for _ in 0..60 {
+            g.tick_day();
+        }
+        assert!(
+            g.map_version > v0,
+            "opening wars should capture regions once time runs"
+        );
+        assert!(g.alive(fra) && g.alive(rus) && g.alive(gbr));
     }
 
     #[test]

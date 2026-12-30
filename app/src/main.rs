@@ -24,11 +24,12 @@ mod panels;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontFamily, FontId, Galley, Key, Pos2, Rect, RichText, Stroke,
-    TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    self, Color32, ColorImage, CornerRadius, FontFamily, FontId, Galley, Key, Pos2, Rect, RichText,
+    Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 
 use engine::data::parse_hex;
@@ -66,6 +67,23 @@ struct Flash {
     region: usize,
     color: [u8; 3],
     start: f64,
+}
+
+/// Result of a background scenario build, ready to be installed on the UI thread.
+pub(crate) struct LoadedScenario {
+    pub(crate) game: Game,
+    pub(crate) renderer: MapRenderer,
+    pub(crate) map_image: ColorImage,
+    pub(crate) border_image: ColorImage,
+    pub(crate) coast_image: ColorImage,
+    pub(crate) front_image: ColorImage,
+    pub(crate) front_key: u64,
+}
+
+pub(crate) struct ScenarioLoad {
+    pub(crate) scenario: Scenario,
+    pub(crate) rx: Receiver<LoadedScenario>,
+    pub(crate) started: Instant,
 }
 
 pub struct App {
@@ -108,6 +126,7 @@ pub struct App {
     screen: Screen,
     game_started: bool,
     menu_was_paused: bool,
+    loading: Option<ScenarioLoad>,
 }
 
 const SPEEDS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];
@@ -257,6 +276,7 @@ impl App {
             screen: Screen::MainMenu,
             game_started: false,
             menu_was_paused: true,
+            loading: None,
         }
     }
 
@@ -391,17 +411,92 @@ impl App {
         self.rendered_front_key = 0;
     }
 
-    /// Start a fresh game of the chosen era from the era-select screen.
-    fn start_new_game(&mut self, scenario: Scenario) {
-        if self.game.scenario == scenario {
-            self.game.reset();
+    /// Start building the chosen era in a worker thread so the menu never
+    /// freezes while the map, its links and the raster layers are prepared.
+    pub(crate) fn begin_scenario_load(&mut self, scenario: Scenario, ctx: &egui::Context) {
+        let ai_wars = self.game.ai_wars;
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x1234_5678_9ABC_DEF0)
+            ^ self.start.elapsed().as_nanos() as u64;
+        let (tx, rx) = mpsc::channel();
+        let repaint_ctx = ctx.clone();
+        let _ = std::thread::Builder::new()
+            .name("scenario-loader".to_string())
+            .spawn(move || {
+                let mut game = Game::new_scenario(seed, scenario);
+                game.ai_wars = ai_wars;
+                let mut renderer = MapRenderer::new(&game.data);
+                renderer.rebuild_full(&game.data, &game.owner, &game.countries);
+                let fronts = game.front_views();
+                renderer.update_fronts(&game.data, &fronts);
+                let front_key = Self::front_key(&fronts);
+                let loaded = LoadedScenario {
+                    map_image: renderer.image(),
+                    border_image: renderer.border_image(),
+                    coast_image: renderer.coast_image(),
+                    front_image: renderer.front_overlay_image(),
+                    front_key,
+                    game,
+                    renderer,
+                };
+                let _ = tx.send(loaded);
+                repaint_ctx.request_repaint();
+            });
+        self.loading = Some(ScenarioLoad {
+            scenario,
+            rx,
+            started: Instant::now(),
+        });
+        self.paused = true;
+        self.drag = None;
+        self.screen = Screen::Loading;
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn install_loaded_scenario(&mut self, loaded: LoadedScenario, ctx: &egui::Context) {
+        let LoadedScenario {
+            game,
+            renderer,
+            map_image,
+            border_image,
+            coast_image,
+            front_image,
+            front_key,
+        } = loaded;
+        self.game = game;
+        self.renderer = renderer;
+        if let Some(tex) = &mut self.tex {
+            tex.set(map_image, TextureOptions::NEAREST);
         } else {
-            self.game.switch_scenario(scenario);
+            self.tex = Some(ctx.load_texture("europe_map", map_image, TextureOptions::NEAREST));
+        }
+        if let Some(tex) = &mut self.border_tex {
+            tex.set(border_image, TextureOptions::NEAREST);
+        } else {
+            self.border_tex =
+                Some(ctx.load_texture("europe_border", border_image, TextureOptions::NEAREST));
+        }
+        if let Some(tex) = &mut self.coast_tex {
+            tex.set(coast_image, TextureOptions::NEAREST);
+        } else {
+            self.coast_tex =
+                Some(ctx.load_texture("europe_coast", coast_image, TextureOptions::NEAREST));
+        }
+        if let Some(tex) = &mut self.front_tex {
+            tex.set(front_image, TextureOptions::NEAREST);
+        } else {
+            self.front_tex =
+                Some(ctx.load_texture("europe_front", front_image, TextureOptions::NEAREST));
         }
         self.reset_play_session();
+        self.rendered_version = self.game.visual_version;
+        self.rendered_front_key = front_key;
         self.map_only = false;
         self.game_started = true;
         self.menu_was_paused = true;
+        self.loading = None;
         self.screen = Screen::Playing;
     }
 
@@ -637,10 +732,17 @@ impl eframe::App for App {
         match self.screen {
             Screen::MainMenu => {
                 self.show_main_menu(ctx);
+                ctx.request_repaint_after(Duration::from_millis(16));
                 return;
             }
             Screen::EraSelect => {
                 self.show_era_select(ctx);
+                ctx.request_repaint_after(Duration::from_millis(16));
+                return;
+            }
+            Screen::Loading => {
+                self.show_loading(ctx);
+                ctx.request_repaint_after(Duration::from_millis(16));
                 return;
             }
             Screen::Playing => {}

@@ -1,0 +1,381 @@
+{
+  "title": "Европа 1812",
+  "start_year": 1812,
+  "start_month": 6,
+  "start_day": 24,
+  "countries": [
+    {
+      "code": "FRA",
+      "name": "Французская империя",
+      "ideology": "authoritarianism",
+      "color": "#3f6fb5",
+      "capital_from": "FR",
+      "capital_name": "Париж"
+    },
+    {
+      "code": "GBR",
+      "name": "Великобритания",
+      "ideology": "monarchy",
+      "color": "#c44b5a",
+      "capital_from": "GB",
+      "capital_name": "Лондон"
+    },
+    {
+      "code": "RUS",
+      "name": "Российская империя",
+      "ideology": "monarchy",
+      "color": "#4f9a6a",
+      "capital_name": "Санкт-Петербург",
+      "capital_region": "Санкт-Петербург"
+    },
+    {
+      "code": "AUT",
+      "name": "Австрийская империя",
+      "ideology": "monarchy",
+      "color": "#e8c76a",
+      "capital_from": "AT",
+      "capital_name": "Вена"
+    },
+    {
+      "code": "PRU",
+      "name": "Пруссия",
+      "ideology": "monarchy",
+      "color": "#6f7fa8",
+      "capital_from": "DE",
+      "capital_name": "Берлин"
+    },
+    {
+      "code": "RHI",
+      "name": "Рейнский союз",
+      "ideology": "monarchy",
+      "color": "#b07ab8",
+      "capital_region": "Гессен",
+      "capital_name": "Франкфурт"
+    },
+    {
+      "code": "WAR",
+      "name": "Герцогство Варшавское",
+      "ideology": "monarchy",
+      "color": "#d99a3f",
+      "capital_from": "PL",
+      "capital_name": "Варшава"
+    },
+    {
+      "code": "ITA",
+      "name": "Королевство Италия",
+      "ideology": "monarchy",
+      "color": "#3f9b8f",
+      "capital_region": "Ломбардия",
+      "capital_name": "Милан"
+    },
+    {
+      "code": "NAP",
+      "name": "Неаполитанское королевство",
+      "ideology": "monarchy",
+      "color": "#e07a5f",
+      "capital_region": "Кампания",
+      "capital_name": "Неаполь"
+    },
+    {
+      "code": "SIC",
+      "name": "Королевство Сицилия",
+      "ideology": "monarchy",
+      "color": "#f2b45a",
+      "capital_region": "Сицилия",
+      "capital_name": "Палермо"
+    },
+    {
+      "code": "SAR",
+      "name": "Сардинское королевство",
+      "ideology": "monarchy",
+      "color": "#c9694e",
+      "capital_region": "Сардиния",
+      "capital_name": "Кальяри"
+    },
+    {
+      "code": "ESP",
+      "name": "Испания",
+      "ideology": "monarchy",
+      "color": "#cf7a2e",
+      "capital_from": "ES",
+      "capital_name": "Мадрид"
+    },
+    {
+      "code": "POR",
+      "name": "Португалия",
+      "ideology": "monarchy",
+      "color": "#2a9d8f",
+      "capital_from": "PT",
+      "capital_name": "Лиссабон"
+    },
+    {
+      "code": "DEN",
+      "name": "Дания-Норвегия",
+      "ideology": "monarchy",
+      "color": "#b84a62",
+      "capital_from": "DK",
+      "capital_name": "Копенгаген"
+    },
+    {
+      "code": "SWE",
+      "name": "Швеция",
+      "ideology": "monarchy",
+      "color": "#5fa8d3",
+      "capital_from": "SE",
+      "capital_name": "Стокгольм"
+    },
+    {
+      "code": "SUI",
+      "name": "Швейцария",
+      "ideology": "democracy",
+      "color": "#e76f51",
+      "capital_from": "CH",
+      "capital_name": "Берн"
+    },
+    {
+      "code": "OTT",
+      "name": "Османская империя",
+      "ideology": "monarchy",
+      "color": "#8a6f4d",
+      "capital_region": "Стамбул",
+      "capital_name": "Стамбул"
+    },
+    {
+      "code": "MOR",
+      "name": "Марокко",
+      "ideology": "monarchy",
+      "color": "#a68a64",
+      "capital_from": "MA",
+      "capital_name": "Рабат"
+    },
+    {
+      "code": "PER",
+      "name": "Персия",
+      "ideology": "monarchy",
+      "color": "#7d5ba6",
+      "capital_from": "IR",
+      "capital_name": "Тегеран"
+    },
+    {
+      "code": "AFG",
+      "name": "Афганистан",
+      "ideology": "monarchy",
+      "color": "#5b8c85",
+      "capital_from": "AF",
+      "capital_name": "Кабул"
+    },
+    {
+      "code": "SMR",
+      "name": "Сан-Марино",
+      "ideology": "democracy",
+      "color": "#bc4b51",
+      "capital_from": "SM",
+      "capital_name": "Сан-Марино"
+    },
+    {
+      "code": "EGY",
+      "name": "Египет",
+      "ideology": "authoritarianism",
+      "color": "#d9a441",
+      "capital_from": "EG",
+      "capital_name": "Каир"
+    },
+    {
+      "code": "ALG",
+      "name": "Алжир",
+      "ideology": "monarchy",
+      "color": "#5f8a6e",
+      "capital_from": "DZ",
+      "capital_name": "Алжир"
+    },
+    {
+      "code": "TUN",
+      "name": "Тунис",
+      "ideology": "monarchy",
+      "color": "#c06c84",
+      "capital_from": "TN",
+      "capital_name": "Тунис"
+    },
+    {
+      "code": "TRP",
+      "name": "Триполитания",
+      "ideology": "monarchy",
+      "color": "#9b7e46",
+      "capital_from": "LY",
+      "capital_name": "Триполи"
+    }
+  ],
+  "base_map": {
+    "AF": "AFG",
+    "AL": "OTT",
+    "AD": "FRA",
+    "AM": "RUS",
+    "AT": "AUT",
+    "AZ": "RUS",
+    "BE": "FRA",
+    "BG": "OTT",
+    "BA": "OTT",
+    "BY": "RUS",
+    "CH": "SUI",
+    "CY": "OTT",
+    "CZ": "AUT",
+    "DE": "RHI",
+    "DK": "DEN",
+    "DZ": "ALG",
+    "EG": "EGY",
+    "ES": "ESP",
+    "EE": "RUS",
+    "FI": "RUS",
+    "FR": "FRA",
+    "GB": "GBR",
+    "GE": "RUS",
+    "GR": "OTT",
+    "HR": "AUT",
+    "HU": "AUT",
+    "IE": "GBR",
+    "IS": "DEN",
+    "IR": "PER",
+    "IQ": "OTT",
+    "IT": "ITA",
+    "KZ": "RUS",
+    "XK": "OTT",
+    "LV": "RUS",
+    "LB": "OTT",
+    "LY": "TRP",
+    "LI": "RHI",
+    "LT": "RUS",
+    "LU": "FRA",
+    "MA": "MOR",
+    "MC": "FRA",
+    "MD": "RUS",
+    "MK": "OTT",
+    "MT": "GBR",
+    "ME": "OTT",
+    "NL": "FRA",
+    "NO": "DEN",
+    "PL": "WAR",
+    "PT": "POR",
+    "RO": "OTT",
+    "RU": "RUS",
+    "SM": "SMR",
+    "RS": "OTT",
+    "SK": "AUT",
+    "SI": "FRA",
+    "SE": "SWE",
+    "SY": "OTT",
+    "TM": "RUS",
+    "TN": "TUN",
+    "TR": "OTT",
+    "UA": "RUS",
+    "UZ": "RUS"
+  },
+  "overrides": {
+    "DE": {
+      "Берлин": "PRU",
+      "Бранденбург": "PRU",
+      "Рейнланд-Пфальц": "FRA",
+      "Саар": "FRA",
+      "Гамбург": "FRA",
+      "Бремен": "FRA",
+      "Шлезвиг-Гольштейн": "DEN"
+    },
+    "PL": {
+      "Нижнесилезское воеводство": "PRU",
+      "Опольское воеводство": "PRU",
+      "Силезское воеводство": "PRU",
+      "Поморское воеводство": "PRU",
+      "Варминско-Мазурское воеводство": "PRU",
+      "Любушское воеводство": "PRU",
+      "Западно-Поморское воеводство": "SWE",
+      "Подляское воеводство": "FRA"
+    },
+    "IT": {
+      "Пьемонт": "FRA",
+      "Лигурия": "FRA",
+      "Валле-д’Аоста": "FRA",
+      "Лацио": "FRA",
+      "Умбрия": "FRA",
+      "Тоскана": "FRA",
+      "Сардиния": "SAR",
+      "Сицилия": "SIC",
+      "Абруццо": "NAP",
+      "Молизе": "NAP",
+      "Кампания": "NAP",
+      "Апулия": "NAP",
+      "Базиликата": "NAP",
+      "Калабрия": "NAP"
+    },
+    "HR": {
+      "Истрийская жупания": "FRA",
+      "Приморско-Горанская жупания": "FRA",
+      "Лицко-Сеньская жупания": "FRA",
+      "Задарская жупания": "FRA",
+      "Шибенско-Книнская жупания": "FRA",
+      "Сплитско-Далматинская жупания": "FRA",
+      "Дубровницко-Неретванская жупания": "FRA"
+    },
+    "ME": {
+      "Котор": "FRA"
+    },
+    "ES": {
+      "Каталония": "FRA"
+    },
+    "UA": {
+      "Львовская область": "AUT",
+      "Ивано-Франковская область": "AUT",
+      "Тернопольская область": "AUT",
+      "Черновицкая область": "AUT",
+      "Закарпатская область": "AUT"
+    },
+    "RO": {
+      "Алба": "AUT",
+      "Арад": "AUT",
+      "Бихор": "AUT",
+      "Бистрица-Нэсэуд": "AUT",
+      "Брашов": "AUT",
+      "Караш-Северин": "AUT",
+      "Клуж": "AUT",
+      "Ковасна": "AUT",
+      "Харгита": "AUT",
+      "Хунедоара": "AUT",
+      "Марамуреш": "AUT",
+      "Муреш": "AUT",
+      "Сэлаж": "AUT",
+      "Сату-Маре": "AUT",
+      "Сибиу": "AUT",
+      "Тимиш": "AUT"
+    },
+    "RS": {
+      "Северно-Бачский округ": "AUT",
+      "Южно-Бачский округ": "AUT",
+      "Северно-Банатский округ": "AUT",
+      "Средне-Банатский округ": "AUT",
+      "Южно-Банатский округ": "AUT",
+      "Сремский округ": "AUT"
+    }
+  },
+  "extra_sea_links": [
+    [
+      "Па-де-Кале",
+      "Юго-Восточная Англия"
+    ]
+  ],
+  "wars": [
+    [
+      "FRA",
+      "RUS"
+    ],
+    [
+      "FRA",
+      "GBR"
+    ],
+    [
+      "FRA",
+      "ESP"
+    ],
+    [
+      "PRU",
+      "RUS"
+    ]
+  ]
+}
