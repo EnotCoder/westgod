@@ -136,48 +136,36 @@ impl App {
         let ctx = &cc.egui_ctx;
 
         // ---- Fonts --------------------------------------------------------
+        // Handjet is a pixel display font with full Cyrillic support. Embedding
+        // it keeps the pixel UI identical on every machine while the default
+        // egui fonts remain as a fallback for rare glyphs.
         let mut fonts = egui::FontDefinitions::default();
-        let mut bold_fam = FontFamily::Proportional;
-        let reg = "/usr/share/fonts/noto/NotoSans-Regular.ttf";
-        let bold = "/usr/share/fonts/noto/NotoSans-Bold.ttf";
-        let reg_ok = if let Ok(bytes) = std::fs::read(reg) {
-            fonts.font_data.insert(
-                "noto-reg".to_owned(),
-                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            true
-        } else {
-            false
-        };
-        let bold_ok = if let Ok(bytes) = std::fs::read(bold) {
-            fonts.font_data.insert(
-                "noto-bold".to_owned(),
-                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            true
-        } else {
-            false
-        };
-        if reg_ok {
-            if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
-                list.insert(0, "noto-reg".to_owned());
-            }
-            if let Some(list) = fonts.families.get_mut(&FontFamily::Monospace) {
-                list.push("noto-reg".to_owned());
+        let fallback_prop = fonts
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        fonts.font_data.insert(
+            "pixel-reg".to_owned(),
+            Arc::new(egui::FontData::from_static(include_bytes!(
+                "../../assets/fonts/font.ttf"
+            ))),
+        );
+        fonts.font_data.insert(
+            "pixel-bold".to_owned(),
+            Arc::new(egui::FontData::from_static(include_bytes!(
+                "../../assets/fonts/font.ttf"
+            ))),
+        );
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            if let Some(list) = fonts.families.get_mut(&family) {
+                list.insert(0, "pixel-reg".to_owned());
             }
         }
-        if reg_ok && bold_ok {
-            let fam = FontFamily::Name("bold".into());
-            fonts.families.insert(
-                fam.clone(),
-                vec!["noto-bold".to_owned(), "noto-reg".to_owned()],
-            );
-            if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
-                // keep regular as default, bold is opt-in
-                list.push("noto-bold".to_owned());
-            }
-            bold_fam = fam;
-        }
+        let bold_fam = FontFamily::Name("bold".into());
+        let mut bold_list = vec!["pixel-bold".to_owned(), "pixel-reg".to_owned()];
+        bold_list.extend(fallback_prop);
+        fonts.families.insert(bold_fam.clone(), bold_list);
         ctx.set_fonts(fonts);
 
         // ---- Visual style -------------------------------------------------
@@ -187,29 +175,33 @@ impl App {
         v.extreme_bg_color = Color32::from_rgb(8, 14, 24);
         v.faint_bg_color = Color32::from_rgb(17, 28, 44);
         v.override_text_color = Some(TEXT);
+        v.window_corner_radius = CornerRadius::ZERO;
+        v.menu_corner_radius = CornerRadius::ZERO;
+        v.window_stroke = Stroke::new(2.0_f32, BORDER);
         v.selection.bg_fill = Color32::from_rgb(46, 84, 128);
-        v.selection.stroke = Stroke::new(1.0_f32, ACCENT2);
+        v.selection.stroke = Stroke::new(1.5_f32, ACCENT2);
         v.widgets.noninteractive.bg_fill = PANEL_BG;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.5_f32, BORDER);
+        v.widgets.noninteractive.corner_radius = CornerRadius::ZERO;
         v.widgets.inactive.bg_fill = ROW_BG;
         v.widgets.inactive.weak_bg_fill = ROW_BG;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.5_f32, BORDER);
         v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
-        v.widgets.inactive.corner_radius = CornerRadius::same(6);
+        v.widgets.inactive.corner_radius = CornerRadius::ZERO;
         v.widgets.hovered.bg_fill = Color32::from_rgb(33, 53, 82);
         v.widgets.hovered.weak_bg_fill = Color32::from_rgb(33, 53, 82);
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(70, 110, 160));
+        v.widgets.hovered.bg_stroke = Stroke::new(2.0_f32, Color32::from_rgb(70, 110, 160));
         v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.widgets.hovered.corner_radius = CornerRadius::same(6);
+        v.widgets.hovered.corner_radius = CornerRadius::ZERO;
         v.widgets.active.bg_fill = Color32::from_rgb(45, 76, 116);
         v.widgets.active.weak_bg_fill = Color32::from_rgb(45, 76, 116);
-        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT2);
+        v.widgets.active.bg_stroke = Stroke::new(2.0_f32, ACCENT2);
         v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        v.widgets.active.corner_radius = CornerRadius::same(6);
+        v.widgets.active.corner_radius = CornerRadius::ZERO;
         v.widgets.open.bg_fill = Color32::from_rgb(33, 53, 82);
         v.widgets.open.weak_bg_fill = Color32::from_rgb(33, 53, 82);
-        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(70, 110, 160));
-        v.widgets.open.corner_radius = CornerRadius::same(6);
+        v.widgets.open.bg_stroke = Stroke::new(2.0_f32, Color32::from_rgb(70, 110, 160));
+        v.widgets.open.corner_radius = CornerRadius::ZERO;
         ctx.set_visuals(v);
 
         let mut style = (*ctx.style()).clone();
@@ -766,7 +758,7 @@ impl eframe::App for App {
             let top_frame = egui::Frame::new()
                 .fill(PANEL_BG)
                 .inner_margin(egui::Margin::symmetric(12, 8))
-                .stroke(Stroke::new(1.0_f32, BORDER));
+                .stroke(Stroke::new(2.0_f32, BORDER));
             egui::TopBottomPanel::top("top_bar")
                 .frame(top_frame)
                 .show(ctx, |ui| self.show_top(ui));

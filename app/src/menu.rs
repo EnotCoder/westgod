@@ -58,26 +58,55 @@ fn menu_button(
     primary: bool,
     bold_fam: &FontFamily,
 ) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let hovered = resp.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let pressed = resp.is_pointer_button_down_on();
     let (fill, stroke_col, text_col) = if primary {
         (
-            ACCENT,
-            Color32::from_rgb(255, 232, 170),
+            if hovered {
+                Color32::from_rgb(255, 221, 132)
+            } else {
+                ACCENT
+            },
+            Color32::from_rgb(255, 240, 190),
             Color32::from_rgb(18, 22, 30),
         )
+    } else if hovered {
+        (Color32::from_rgb(30, 52, 82), ACCENT2, Color32::WHITE)
     } else {
         (Color32::from_rgb(18, 31, 50), BORDER, TEXT)
     };
-    let btn = egui::Button::new(
-        RichText::new(text)
-            .size(if primary { 17.0 } else { 14.5 })
-            .color(text_col)
-            .family(bold_fam.clone()),
-    )
-    .fill(fill)
-    .stroke(Stroke::new(1.3_f32, stroke_col))
-    .corner_radius(10.0)
-    .min_size(vec2(width, height));
-    ui.add(btn).on_hover_cursor(CursorIcon::PointingHand)
+    let p = ui.painter();
+    // Chunky hard shadow and sharp 2px border give the menu its pixel look.
+    p.rect_filled(
+        rect.translate(vec2(4.0, 4.0)),
+        0.0,
+        Color32::from_rgba_unmultiplied(0, 0, 0, 125),
+    );
+    let offset = if pressed {
+        vec2(2.0, 2.0)
+    } else {
+        vec2(0.0, 0.0)
+    };
+    let face = rect.translate(offset);
+    p.rect_filled(face, 0.0, fill);
+    p.rect_stroke(
+        face,
+        0.0,
+        Stroke::new(2.0_f32, stroke_col),
+        StrokeKind::Inside,
+    );
+    p.text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::new(if primary { 17.0 } else { 14.5 }, bold_fam.clone()),
+        text_col,
+    );
+    resp
 }
 
 /// One selectable era card on the scenario screen. The whole card is the
@@ -93,24 +122,24 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
     let accent_col = Color32::from_rgb(accent[0], accent[1], accent[2]);
 
     p.rect_filled(
-        rect.translate(vec2(0.0, 7.0)),
-        16.0,
-        Color32::from_rgba_unmultiplied(0, 0, 0, 100),
+        rect.translate(vec2(6.0, 6.0)),
+        0.0,
+        Color32::from_rgba_unmultiplied(0, 0, 0, 140),
     );
     p.rect_filled(
         rect,
-        16.0,
+        0.0,
         if hovered {
-            Color32::from_rgb(19, 35, 57)
+            Color32::from_rgb(21, 39, 63)
         } else {
             Color32::from_rgb(12, 23, 39)
         },
     );
     p.rect_stroke(
         rect,
-        16.0,
+        0.0,
         Stroke::new(
-            if hovered { 2.0_f32 } else { 1.2_f32 },
+            if hovered { 2.5_f32 } else { 2.0_f32 },
             if hovered { accent_col } else { BORDER },
         ),
         StrokeKind::Inside,
@@ -123,7 +152,7 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
     // Small era badge at the top, leaving the year its own full-width line.
     let badge_galley = p.layout_no_wrap(
         scenario.badge().to_string(),
-        FontId::new(9.5, bold_fam.clone()),
+        FontId::new(10.5, bold_fam.clone()),
         accent_col,
     );
     let badge_w = badge_galley.size().x + 16.0;
@@ -131,15 +160,15 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
     let badge_rect = Rect::from_min_size(pos2(left, rect.top() + pad), vec2(badge_w, badge_h));
     p.rect_filled(
         badge_rect,
-        10.0,
+        0.0,
         Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 28),
     );
     p.rect_stroke(
         badge_rect,
-        10.0,
+        0.0,
         Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 160),
+            1.5_f32,
+            Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 170),
         ),
         StrokeKind::Inside,
     );
@@ -175,14 +204,14 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
 
     p.line_segment(
         [pos2(left, y), pos2(right, y)],
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.5_f32, BORDER),
     );
     y += 11.0;
 
     let desc_col = Color32::from_rgb(198, 212, 228);
     let desc_galley = p.layout(
         scenario.description().to_string(),
-        FontId::proportional(12.5),
+        FontId::proportional(13.0),
         desc_col,
         w - 2.0 * pad,
     );
@@ -197,12 +226,17 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
     } else {
         (Color32::from_rgb(22, 39, 63), accent_col)
     };
-    p.rect_filled(btn_rect, 9.0, btn_fill);
+    p.rect_filled(
+        btn_rect.translate(vec2(3.0, 3.0)),
+        0.0,
+        Color32::from_rgba_unmultiplied(0, 0, 0, 120),
+    );
+    p.rect_filled(btn_rect, 0.0, btn_fill);
     p.rect_stroke(
         btn_rect,
-        9.0,
+        0.0,
         Stroke::new(
-            1.1_f32,
+            2.0_f32,
             Color32::from_rgba_unmultiplied(
                 accent[0],
                 accent[1],
@@ -215,7 +249,7 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
     p.text(
         btn_rect.center(),
         Align2::CENTER_CENTER,
-        "Начать игру  >",
+        "НАЧАТЬ ИГРУ  >",
         FontId::new(14.5, bold_fam.clone()),
         btn_text,
     );
@@ -452,38 +486,38 @@ impl App {
             let card_h = 330.0;
             let card = Rect::from_center_size(rect.center(), vec2(card_w, card_h));
             painter.rect_filled(
-                card.translate(vec2(0.0, 10.0)),
-                22.0,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 120),
+                card.translate(vec2(7.0, 7.0)),
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 140),
             );
-            painter.rect_filled(card, 22.0, Color32::from_rgba_unmultiplied(10, 20, 36, 245));
+            painter.rect_filled(card, 0.0, Color32::from_rgba_unmultiplied(10, 20, 36, 245));
             painter.rect_stroke(
                 card,
-                22.0,
+                0.0,
                 Stroke::new(
-                    1.4_f32,
-                    Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 185),
+                    2.0_f32,
+                    Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 195),
                 ),
                 StrokeKind::Inside,
             );
             painter.rect_filled(
-                Rect::from_min_size(card.min + vec2(24.0, 0.0), vec2(card.width() - 48.0, 3.0)),
-                2.0,
+                Rect::from_min_size(card.min + vec2(24.0, 0.0), vec2(card.width() - 48.0, 4.0)),
+                0.0,
                 accent_col,
             );
 
-            // Rotating dotted spinner.
+            // Rotating staircase of pixel blocks.
             let spinner_c = pos2(card.center().x, card.top() + 62.0);
-            let dots = 18;
+            let dots = 16;
             for i in 0..dots {
                 let t = i as f32 / dots as f32;
                 let angle = time * 2.6 + t * TAU;
                 let alpha = (35.0 + 220.0 * t.powf(2.0)) as u8;
-                let p = spinner_c + vec2(angle.cos(), angle.sin()) * (22.0 + 4.0 * t);
-                let radius = 1.8 + 1.8 * t;
-                painter.circle_filled(
-                    p,
-                    radius,
+                let p = spinner_c + vec2(angle.cos(), angle.sin()) * (23.0 + 3.0 * t);
+                let side = 3.5 + 3.0 * t;
+                painter.rect_filled(
+                    Rect::from_center_size(p, vec2(side, side)),
+                    0.0,
                     Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], alpha),
                 );
             }
@@ -523,31 +557,34 @@ impl App {
                 TEXT_DIM,
             );
 
-            // Sliding indeterminate progress bar.
+            // Chunky segmented indeterminate progress bar.
             let track = Rect::from_center_size(
                 pos2(card.center().x, card.bottom() - 78.0),
-                vec2(card.width() - 96.0, 8.0),
+                vec2(card.width() - 96.0, 12.0),
             );
-            painter.rect_filled(track, 4.0, Color32::from_rgba_unmultiplied(5, 10, 19, 255));
+            painter.rect_filled(track, 0.0, Color32::from_rgba_unmultiplied(5, 10, 19, 255));
             painter.rect_stroke(
                 track,
-                4.0,
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(62, 88, 120, 120)),
+                0.0,
+                Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(62, 88, 120, 140)),
                 StrokeKind::Inside,
             );
-            let slide = 0.5 - 0.5 * (elapsed * 4.2).cos();
-            let seg_w = track.width() * 0.34;
-            let seg_left = track.left() + (track.width() - seg_w) * slide;
-            let seg = Rect::from_min_size(
-                pos2(seg_left, track.top() + 1.0),
-                vec2(seg_w, track.height() - 2.0),
-            );
-            painter.rect_filled(
-                seg.expand2(vec2(0.0, 2.0)),
-                5.0,
-                Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 45),
-            );
-            painter.rect_filled(seg, 3.5, accent_col);
+            let cells = 20usize;
+            let gap = 3.0;
+            let inner = track.shrink(3.0);
+            let cell_w = ((inner.width() - gap * (cells - 1) as f32) / cells as f32).max(1.0);
+            let head = ((elapsed * 11.0) as usize) % (cells + 5);
+            for i in 0..cells {
+                let x = inner.left() + i as f32 * (cell_w + gap);
+                let cell = Rect::from_min_size(pos2(x, inner.top()), vec2(cell_w, inner.height()));
+                let lit = head >= i && head - i < 5;
+                let col = if lit {
+                    Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 255)
+                } else {
+                    Color32::from_rgba_unmultiplied(accent[0], accent[1], accent[2], 45)
+                };
+                painter.rect_filled(cell, 0.0, col);
+            }
 
             let back_rect = Rect::from_center_size(
                 pos2(card.center().x, card.bottom() - 34.0),
@@ -560,16 +597,25 @@ impl App {
             );
             if back_resp.hovered() {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                painter.rect_filled(
-                    back_rect,
-                    8.0,
-                    Color32::from_rgba_unmultiplied(30, 52, 82, 200),
-                );
             }
+            painter.rect_filled(
+                back_rect.translate(vec2(3.0, 3.0)),
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+            );
+            painter.rect_filled(
+                back_rect,
+                0.0,
+                if back_resp.hovered() {
+                    Color32::from_rgba_unmultiplied(30, 52, 82, 235)
+                } else {
+                    Color32::from_rgba_unmultiplied(14, 26, 44, 235)
+                },
+            );
             painter.rect_stroke(
                 back_rect,
-                8.0,
-                Stroke::new(1.0_f32, if back_resp.hovered() { ACCENT2 } else { BORDER }),
+                0.0,
+                Stroke::new(1.5_f32, if back_resp.hovered() { ACCENT2 } else { BORDER }),
                 StrokeKind::Inside,
             );
             painter.text(

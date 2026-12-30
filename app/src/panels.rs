@@ -34,7 +34,7 @@ impl App {
                         pos2(title.rect.left(), title.rect.bottom()),
                         pos2(title.rect.right(), title.rect.bottom()),
                     ],
-                    Stroke::new(1.0_f32, ACCENT),
+                    Stroke::new(2.0_f32, ACCENT),
                 );
             }
             if title.clicked() {
@@ -66,8 +66,8 @@ impl App {
                 } else {
                     Color32::from_rgb(22, 36, 56)
                 })
-                .stroke(Stroke::new(1.0_f32, if active { ACCENT } else { BORDER }))
-                .corner_radius(6.0);
+                .stroke(Stroke::new(1.5_f32, if active { ACCENT } else { BORDER }))
+                .corner_radius(0.0);
                 let resp = ui.add(btn).on_hover_text(tool.tip());
                 if resp.clicked() {
                     self.set_tool(tool);
@@ -97,8 +97,8 @@ impl App {
                         } else {
                             Color32::from_rgb(22, 36, 56)
                         })
-                        .stroke(Stroke::new(1.0_f32, if active { ACCENT2 } else { BORDER }))
-                        .corner_radius(5.0)
+                        .stroke(Stroke::new(1.5_f32, if active { ACCENT2 } else { BORDER }))
+                        .corner_radius(0.0)
                         .min_size(vec2(36.0, 0.0));
                     if ui.add(btn).clicked() {
                         self.speed_idx = idx;
@@ -126,14 +126,14 @@ impl App {
                     Color32::from_rgb(22, 36, 56)
                 })
                 .stroke(Stroke::new(
-                    1.0_f32,
+                    2.0_f32,
                     if self.paused {
                         Color32::from_rgb(255, 232, 170)
                     } else {
                         BORDER
                     },
                 ))
-                .corner_radius(6.0)
+                .corner_radius(0.0)
                 .min_size(vec2(72.0, 0.0));
                 if ui
                     .add(pause_btn)
@@ -145,8 +145,8 @@ impl App {
                 if self.paused {
                     egui::Frame::new()
                         .fill(Color32::from_rgb(58, 44, 17))
-                        .stroke(Stroke::new(1.0_f32, ACCENT))
-                        .corner_radius(5.0)
+                        .stroke(Stroke::new(1.5_f32, ACCENT))
+                        .corner_radius(0.0)
                         .inner_margin(egui::Margin::symmetric(8, 3))
                         .show(ui, |ui| {
                             ui.label(self.rich_bold("ПАУЗА", 12.0, ACCENT));
@@ -190,8 +190,8 @@ impl App {
                     .add(
                         egui::Button::new(RichText::new("Сброс").size(11.0).color(TEXT_DIM))
                             .fill(Color32::TRANSPARENT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(5.0),
+                            .stroke(Stroke::new(1.5_f32, BORDER))
+                            .corner_radius(0.0),
                     )
                     .on_hover_text("Сбросить карту к исходному состоянию")
                     .clicked()
@@ -275,37 +275,56 @@ impl App {
                         } else {
                             Color32::from_rgb(22, 37, 58)
                         };
-                        p.rect_filled(rect.shrink2(vec2(0.0, 1.0)), 6.0, bg);
+                        p.rect_filled(rect.shrink2(vec2(0.0, 1.0)), 0.0, bg);
                     }
                     if is_target {
                         p.rect_stroke(
                             rect.shrink2(vec2(0.0, 1.0)),
-                            6.0,
-                            Stroke::new(1.6_f32, ACCENT),
+                            0.0,
+                            Stroke::new(2.0_f32, ACCENT),
                             StrokeKind::Inside,
                         );
                     }
-                    p.rect_filled(
-                        Rect::from_min_size(rect.min + vec2(8.0, 9.0), vec2(10.0, 22.0)),
-                        3.0,
-                        col,
+                    if selected {
+                        p.rect_filled(
+                            Rect::from_min_size(
+                                rect.min + vec2(0.0, 1.0),
+                                vec2(3.0, rect.height() - 2.0),
+                            ),
+                            0.0,
+                            ACCENT,
+                        );
+                    }
+                    let swatch = Rect::from_min_size(rect.min + vec2(8.0, 9.0), vec2(10.0, 22.0));
+                    p.rect_filled(swatch, 0.0, col);
+                    p.rect_stroke(
+                        swatch,
+                        0.0,
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 55)),
+                        StrokeKind::Inside,
                     );
                     p.text(
-                        rect.min + vec2(26.0, 4.0),
+                        rect.min + vec2(26.0, 3.0),
                         Align2::LEFT_TOP,
                         &name,
-                        FontId::new(13.0, bold.clone()),
+                        FontId::new(13.5, bold.clone()),
                         if alive { TEXT } else { TEXT_DIM },
                     );
                     p.text(
-                        rect.min + vec2(26.0, 21.0),
+                        rect.min + vec2(26.0, 22.0),
                         Align2::LEFT_TOP,
                         &sub,
-                        FontId::proportional(10.5),
+                        FontId::proportional(11.0),
                         TEXT_DIM,
                     );
                     if at_war {
-                        p.circle_filled(pos2(rect.right() - 14.0, rect.center().y), 4.0, RED);
+                        let led = pos2(rect.right() - 13.0, rect.center().y);
+                        p.rect_filled(
+                            Rect::from_center_size(led, vec2(10.0, 10.0)),
+                            0.0,
+                            Color32::from_rgb(35, 14, 18),
+                        );
+                        p.rect_filled(Rect::from_center_size(led, vec2(6.0, 6.0)), 0.0, RED);
                     }
                     if resp.clicked() {
                         clicked_country = Some(cid);
@@ -416,8 +435,8 @@ impl App {
                 .add(
                     egui::Button::new(RichText::new("Открыть государство").size(12.5))
                         .fill(ROW_BG)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(6.0),
+                        .stroke(Stroke::new(1.5_f32, BORDER))
+                        .corner_radius(0.0),
                 )
                 .clicked()
             {
@@ -438,8 +457,8 @@ impl App {
                 [ui.available_width(), 30.0],
                 egui::Button::new(RichText::new("Сделать независимой").size(13.0).color(TEXT))
                     .fill(Color32::from_rgb(30, 50, 78))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(60, 96, 140)))
-                    .corner_radius(6.0),
+                    .stroke(Stroke::new(1.5_f32, Color32::from_rgb(60, 96, 140)))
+                    .corner_radius(0.0),
             )
             .on_hover_text("Провозгласить новое государство из этой области")
             .clicked()
@@ -548,8 +567,8 @@ impl App {
                             .color(TEXT),
                     )
                     .fill(Color32::from_rgb(30, 50, 78))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(60, 96, 140)))
-                    .corner_radius(6.0),
+                    .stroke(Stroke::new(1.5_f32, Color32::from_rgb(60, 96, 140)))
+                    .corner_radius(0.0),
                 )
                 .clicked()
             {
@@ -624,7 +643,8 @@ impl App {
             ui.add_space(3.0);
             ui.add(
                 egui::ProgressBar::new(frac)
-                    .desired_height(6.0)
+                    .desired_height(8.0)
+                    .corner_radius(0.0)
                     .fill(Color32::from_rgb(78, 150, 230)),
             );
         }
@@ -679,16 +699,16 @@ impl App {
                 let enabled = c.alive;
                 let btn = egui::Button::new(RichText::new(label).size(12.5))
                     .fill(ROW_BG)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(5.0);
+                    .stroke(Stroke::new(1.5_f32, BORDER))
+                    .corner_radius(0.0);
                 if ui.add_enabled(enabled, btn).clicked() {
                     self.game.grant_army(cid, delta);
                 }
             }
             let btn = egui::Button::new(RichText::new("Обнулить").size(12.5))
                 .fill(ROW_BG)
-                .stroke(Stroke::new(1.0_f32, BORDER))
-                .corner_radius(5.0);
+                .stroke(Stroke::new(1.5_f32, BORDER))
+                .corner_radius(0.0);
             if ui.add_enabled(c.alive, btn).clicked() {
                 let cur = self.game.countries[cid].army;
                 self.game.grant_army(cid, -cur);
@@ -730,8 +750,8 @@ impl App {
                             .add(
                                 egui::Button::new(RichText::new("Мир").size(11.5).color(GREEN))
                                     .fill(Color32::from_rgb(22, 44, 34))
-                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(52, 104, 78)))
-                                    .corner_radius(5.0),
+                                    .stroke(Stroke::new(1.5_f32, Color32::from_rgb(52, 104, 78)))
+                                    .corner_radius(0.0),
                             )
                             .clicked()
                         {
@@ -795,8 +815,8 @@ impl App {
                             .color(ACCENT),
                     )
                     .fill(Color32::from_rgb(34, 46, 44))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(104, 96, 54)))
-                    .corner_radius(6.0),
+                    .stroke(Stroke::new(1.5_f32, Color32::from_rgb(104, 96, 54)))
+                    .corner_radius(0.0),
                 )
                 .on_hover_text("Включит режим «Земли»: кликайте по областям на карте")
                 .clicked()
@@ -826,8 +846,8 @@ impl App {
                 .add(
                     egui::Button::new(RichText::new("ОК").size(12.5))
                         .fill(ROW_BG)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(5.0),
+                        .stroke(Stroke::new(1.5_f32, BORDER))
+                        .corner_radius(0.0),
                 )
                 .clicked()
             {
@@ -873,8 +893,8 @@ impl App {
                             .add(
                                 egui::Button::new(RichText::new("Мир").size(11.0).color(GREEN))
                                     .fill(Color32::from_rgb(22, 44, 34))
-                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(52, 104, 78)))
-                                    .corner_radius(5.0),
+                                    .stroke(Stroke::new(1.5_f32, Color32::from_rgb(52, 104, 78)))
+                                    .corner_radius(0.0),
                             )
                             .clicked()
                         {

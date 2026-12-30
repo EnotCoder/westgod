@@ -101,12 +101,19 @@ pub(super) fn paint_soldiers(
             let outline = Color32::from_rgba_unmultiplied(7, 13, 22, (238.0 * fade) as u8);
             let fill = Color32::from_rgba_unmultiplied(r, g, b, (255.0 * fade) as u8);
             let highlight = Color32::from_rgba_unmultiplied(255, 255, 255, (110.0 * fade) as u8);
-            painter.circle_filled(sp + vec2(0.9, 1.3), base_r + 1.0, shadow);
-            painter.circle_filled(sp, base_r + 1.15, outline);
-            painter.circle_filled(sp, base_r, fill);
-            painter.circle_filled(
-                sp + vec2(-base_r * 0.30, -base_r * 0.32),
-                (base_r * 0.36).max(0.6),
+            let outer = (base_r + 1.15) * 2.0;
+            let inner = base_r * 2.0;
+            painter.rect_filled(
+                Rect::from_center_size(sp + vec2(0.9, 1.3), vec2(outer + 1.0, outer + 1.0)),
+                0.0,
+                shadow,
+            );
+            painter.rect_filled(Rect::from_center_size(sp, vec2(outer, outer)), 0.0, outline);
+            painter.rect_filled(Rect::from_center_size(sp, vec2(inner, inner)), 0.0, fill);
+            let hi = (base_r * 0.72).max(1.0);
+            painter.rect_filled(
+                Rect::from_center_size(sp + vec2(-base_r * 0.28, -base_r * 0.28), vec2(hi, hi)),
+                0.0,
                 highlight,
             );
         }
@@ -782,9 +789,9 @@ impl App {
             let fallback = Rect::from_min_size(sp - size * 0.5, size);
             let gpos = chosen.unwrap_or(fallback).min;
             painter.galley(
-                gpos + vec2(1.2, 1.2),
+                gpos + vec2(1.8, 1.8),
                 galley.clone(),
-                Color32::from_rgba_unmultiplied(4, 8, 14, 200),
+                Color32::from_rgba_unmultiplied(4, 8, 14, 215),
             );
             let txt_col = if selected {
                 Color32::from_rgb(255, 236, 170)
@@ -821,17 +828,27 @@ impl App {
             }
             let selected = self.selected_country == Some(cid);
             let r = if selected { cap_r + 1.2 } else { cap_r };
-            painter.circle_filled(sp, r + 1.7, Color32::from_rgba_unmultiplied(4, 8, 14, 235));
-            painter.circle_filled(
-                sp,
-                r,
+            let side = r * 2.0;
+            painter.rect_filled(
+                Rect::from_center_size(sp, vec2(side + 3.4, side + 3.4)),
+                0.0,
+                Color32::from_rgba_unmultiplied(4, 8, 14, 235),
+            );
+            painter.rect_filled(
+                Rect::from_center_size(sp, vec2(side, side)),
+                0.0,
                 if selected {
                     ACCENT
                 } else {
                     Color32::from_rgb(255, 226, 142)
                 },
             );
-            painter.circle_filled(sp, (r * 0.38).max(1.0), Color32::from_rgb(32, 25, 12));
+            let core = (r * 0.76).max(2.0);
+            painter.rect_filled(
+                Rect::from_center_size(sp, vec2(core, core)),
+                0.0,
+                Color32::from_rgb(32, 25, 12),
+            );
         }
 
         // Capital names with collision avoidance and a compact dark pill for contrast.
@@ -894,16 +911,21 @@ impl App {
             }
             let Some(lr) = chosen else { continue };
             occupied.push(lr.expand(1.5));
-            painter.rect_filled(lr, 4.0, Color32::from_rgba_unmultiplied(7, 13, 24, 205));
+            painter.rect_filled(
+                lr.translate(vec2(2.0, 2.0)),
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+            );
+            painter.rect_filled(lr, 0.0, Color32::from_rgba_unmultiplied(7, 13, 24, 220));
             painter.rect_stroke(
                 lr,
-                4.0,
+                0.0,
                 Stroke::new(
-                    0.9_f32,
+                    1.2_f32,
                     if selected {
-                        Color32::from_rgba_unmultiplied(255, 201, 92, 185)
+                        Color32::from_rgba_unmultiplied(255, 201, 92, 200)
                     } else {
-                        Color32::from_rgba_unmultiplied(128, 146, 170, 110)
+                        Color32::from_rgba_unmultiplied(128, 146, 170, 130)
                     },
                 ),
                 StrokeKind::Inside,
@@ -918,20 +940,20 @@ impl App {
             let galley = self.cached_galley(&painter, 2, &hint, 13.0, Some(wrap));
             let w = (galley.size().x + 28.0).min(rect.width() - 12.0);
             let h = galley.size().y + 14.0;
-            let radius = (h * 0.5).min(18.0);
             let pill = Rect::from_center_size(
                 pos2(rect.center().x, rect.top() + 10.0 + h * 0.5),
                 vec2(w, h),
             );
             painter.rect_filled(
-                pill,
-                radius,
-                Color32::from_rgba_unmultiplied(8, 15, 26, 220),
+                pill.translate(vec2(3.0, 3.0)),
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 120),
             );
+            painter.rect_filled(pill, 0.0, Color32::from_rgba_unmultiplied(8, 15, 26, 230));
             painter.rect_stroke(
                 pill,
-                radius,
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(74, 112, 158, 120)),
+                0.0,
+                Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(74, 112, 158, 150)),
                 StrokeKind::Inside,
             );
             let gpos = pill.center() - galley.size() * 0.5;
@@ -961,12 +983,12 @@ impl App {
                 vec2(w, h),
             );
             painter.rect_filled(
-                pill.translate(vec2(0.0, 3.0)).expand(1.0),
-                12.0,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+                pill.translate(vec2(4.0, 4.0)),
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 145),
             );
-            painter.rect_filled(pill, 12.0, Color32::from_rgba_unmultiplied(48, 36, 12, 242));
-            painter.rect_stroke(pill, 12.0, Stroke::new(2.0_f32, ACCENT), StrokeKind::Inside);
+            painter.rect_filled(pill, 0.0, Color32::from_rgba_unmultiplied(48, 36, 12, 242));
+            painter.rect_stroke(pill, 0.0, Stroke::new(2.0_f32, ACCENT), StrokeKind::Inside);
             let tx = pill.center().x - title.size().x * 0.5;
             let ty = pill.top() + pad_y;
             painter.galley(pos2(tx, ty), title.clone(), ACCENT);
@@ -1009,11 +1031,16 @@ impl App {
                     tl.y = rect.top() + 6.0;
                 }
                 let rr = Rect::from_min_size(tl, vec2(w, h));
-                painter.rect_filled(rr, 7.0, Color32::from_rgba_unmultiplied(12, 21, 35, 246));
+                painter.rect_filled(
+                    rr.translate(vec2(3.0, 3.0)),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+                );
+                painter.rect_filled(rr, 0.0, Color32::from_rgba_unmultiplied(12, 21, 35, 248));
                 painter.rect_stroke(
                     rr,
-                    7.0,
-                    Stroke::new(1.0_f32, Color32::from_rgb(54, 80, 114)),
+                    0.0,
+                    Stroke::new(1.5_f32, Color32::from_rgb(54, 80, 114)),
                     StrokeKind::Inside,
                 );
                 let accent = owner
@@ -1021,8 +1048,8 @@ impl App {
                     .map(|c| Color32::from_rgb(c.color[0], c.color[1], c.color[2]))
                     .unwrap_or(Color32::from_rgb(110, 120, 134));
                 painter.rect_filled(
-                    Rect::from_min_size(rr.min + vec2(4.0, 6.0), vec2(3.0, h - 12.0)),
-                    2.0,
+                    Rect::from_min_size(rr.min + vec2(4.0, 6.0), vec2(4.0, h - 12.0)),
+                    0.0,
                     accent,
                 );
                 let y2 = rr.min.y + 7.0 + g1.size().y + 1.0;
@@ -1041,18 +1068,18 @@ impl App {
     ) {
         let p = xf.world_to_screen(region.label);
         let w = 34.0;
-        let h = 6.0;
+        let h = 7.0;
         let rect = Rect::from_center_size(p, vec2(w, h));
-        painter.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(6, 10, 18, 230));
-        let fw = (w - 2.0) * progress.clamp(0.0, 1.0);
+        painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 10, 18, 235));
+        let fw = (w - 3.0) * progress.clamp(0.0, 1.0);
         if fw > 0.5 {
-            let fill = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(fw, h - 2.0));
-            painter.rect_filled(fill, 2.0, color);
+            let fill = Rect::from_min_size(rect.min + vec2(1.5, 1.5), vec2(fw, h - 3.0));
+            painter.rect_filled(fill, 0.0, color);
         }
         painter.rect_stroke(
             rect,
-            3.0,
-            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 110)),
+            0.0,
+            Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 130)),
             StrokeKind::Inside,
         );
     }
