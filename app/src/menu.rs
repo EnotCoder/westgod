@@ -399,7 +399,7 @@ impl App {
             self.paint_menu_backdrop(&painter, rect, 202, time);
             let k = (rect.width() / 1440.0).clamp(0.72, 1.18);
             ui.vertical_centered(|ui| {
-                ui.add_space((rect.height() * 0.065).max(14.0));
+                ui.add_space((rect.height() * 0.035).max(10.0));
                 ui.label(self.rich_bold("ВЫБЕРИТЕ ЭПОХУ", 40.0 * k, TEXT));
                 ui.add_space(2.0);
                 ui.label(
@@ -407,29 +407,48 @@ impl App {
                         .size(14.0 * k)
                         .color(TEXT_DIM),
                 );
-                ui.add_space(18.0 * k);
+                ui.add_space(12.0 * k);
             });
 
-            let gap = 20.0;
-            let side = 26.0;
-            let count = Scenario::ALL.len() as f32;
-            let card_w =
-                ((rect.width() - 2.0 * side - gap * (count - 1.0)) / count).clamp(270.0, 405.0);
-            let card_h = (rect.height() * 0.56).clamp(340.0, 410.0);
-            let total_w = card_w * count + gap * (count - 1.0);
-            let left = ((rect.width() - total_w) * 0.5).max(12.0);
-            ui.horizontal(|ui| {
-                ui.add_space(left);
-                for (i, sc) in Scenario::ALL.into_iter().enumerate() {
-                    if i > 0 {
-                        ui.add_space(gap);
-                    }
-                    if era_card(ui, sc, card_w, card_h, &self.bold_fam) {
-                        chosen = Some(sc);
-                    }
-                }
-            });
-            ui.add_space(16.0);
+            let gap = 16.0;
+            let side = 24.0;
+            let count = Scenario::ALL.len();
+            let columns = if rect.width() >= 1180.0 {
+                4
+            } else if rect.width() >= 760.0 {
+                3
+            } else {
+                2
+            };
+            let columns_f = columns as f32;
+            let card_w = ((rect.width() - 2.0 * side - gap * (columns_f - 1.0)) / columns_f)
+                .clamp(230.0, 405.0);
+            let rows = count.div_ceil(columns) as f32;
+            let card_h = (rect.height() * 0.34).clamp(300.0, 330.0);
+            let scroll_h =
+                (rect.height() - 178.0 * k).clamp(280.0, rows * card_h + (rows - 1.0) * gap);
+            egui::ScrollArea::vertical()
+                .id_salt("era_select_cards")
+                .max_height(scroll_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        egui::Grid::new("era_select_grid")
+                            .num_columns(columns)
+                            .spacing(vec2(gap, gap))
+                            .show(ui, |ui| {
+                                for (i, sc) in Scenario::ALL.into_iter().enumerate() {
+                                    if era_card(ui, sc, card_w, card_h, &self.bold_fam) {
+                                        chosen = Some(sc);
+                                    }
+                                    if (i + 1) % columns == 0 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                    });
+                });
+            ui.add_space(10.0);
             ui.vertical_centered(|ui| {
                 let resp = menu_button(ui, "< НАЗАД", 190.0 * k, 42.0, false, &self.bold_fam);
                 if resp.clicked() {
