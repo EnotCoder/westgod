@@ -19,6 +19,10 @@ const AI_WAR_CHANCE: f32 = 0.0077;
 const AI_WAR_COOLDOWN: u32 = 45;
 const AI_WAR_MIN_DAY: u32 = 25;
 
+/// Daily chance for a country bordering uncharted lands to peacefully settle
+/// one of them. Unknown lands never resist and cost no army to occupy.
+const UNKNOWN_SETTLE_CHANCE: f32 = 0.015;
+
 /// Governments are stable for a while after coming to power, then may change
 /// on their own. Spontaneous shifts are as rare as AI wars: one global roll
 /// per day, with the same chance and cooldown as starting a war. War and
@@ -243,6 +247,8 @@ fn region_offset(data: &MapData, rid: usize, seed: u32, scale: f32) -> [f32; 2] 
 pub struct Game {
     pub scenario: Scenario,
     pub data: MapData,
+    /// Владелец каждой области. `None` — неизвестная (ничья) земля: белая на
+    /// карте, не принадлежит никому и захватывается без сопротивления.
     pub owner: Vec<Option<usize>>,
     pub owned: Vec<Vec<usize>>,
     pub countries: Vec<Country>,
@@ -283,6 +289,7 @@ impl Game {
             data,
             ideologies,
             initial_wars,
+            unknown_regions,
         } = setup;
         let n = data.countries.len();
         let map_area: f64 = data.regions.iter().map(|r| r.area as f64).sum();
@@ -291,7 +298,19 @@ impl Game {
         } else {
             map_area / data.regions.len() as f64
         };
-        let owner: Vec<Option<usize>> = data.regions.iter().map(|r| Some(r.country)).collect();
+        let unknown: BTreeSet<usize> = unknown_regions.into_iter().collect();
+        let owner: Vec<Option<usize>> = data
+            .regions
+            .iter()
+            .enumerate()
+            .map(|(rid, r)| {
+                if unknown.contains(&rid) {
+                    None
+                } else {
+                    Some(r.country)
+                }
+            })
+            .collect();
         let mut owned = vec![Vec::new(); n];
         for (rid, o) in owner.iter().enumerate() {
             if let Some(cid) = o {
@@ -306,7 +325,7 @@ impl Game {
                 let real_capital = cd
                     .capital_label
                     .and_then(|p| region_at(&data, p[0], p[1]))
-                    .filter(|&rid| data.regions[rid].country == cid);
+                    .filter(|&rid| data.regions[rid].country == cid && owner[rid] == Some(cid));
                 let capital = real_capital.or_else(|| {
                     owned[cid]
                         .iter()
@@ -378,7 +397,9 @@ impl Game {
             Scenario::Napoleonic1812 => "24 июня 1812 года. Великая армия Наполеона перешла Неман — началась война с Россией.",
             Scenario::Europe480 => "Рим пал. Варварские королевства делят его наследство.",
             Scenario::Europe862 => "Рюрик приходит в Ладогу, Каролингская империя распалась.",
-            Scenario::Europe1380 => "Мир на пороге Куликовской битвы. Орда, Литва и ордена ищут союзников.",
+            Scenario::Europe1380 => {
+                "Мир на пороге Куликовской битвы. Орда, Литва и ордена ищут союзников."
+            }
             Scenario::Europe1548 => "Эпоха Карла V и Ивана Грозного. Реформация расколола Европу.",
             Scenario::Europe1709 => "Накануне Полтавы. Карл XII стоит под Полтавой.",
         };
@@ -553,6 +574,9 @@ impl Game {
     /// Army that must be spent to occupy a region. Valuable and large regions
     /// cost more, and amphibious landings are especially expensive.
     pub fn capture_cost(&self, rid: usize, naval: bool) -> f64 {
+        if self.owner[rid].is_none() {
+            return 0.0;
+        }
         let r = &self.data.regions[rid];
         let cost = 5.0 + r.value as f64 * 3.2 + self.region_size(rid) * 1.1;
         let cost = if naval { cost * 1.35 + 2.0 } else { cost };
@@ -561,7 +585,11 @@ impl Game {
 
     /// Intrinsic resistance of a region: even a country with no field army
     /// left makes the attacker bleed while the region is being occupied.
+    /// Unknown (unowned) lands do not resist at all and have zero defense.
     pub fn region_defense(&self, rid: usize) -> f64 {
+        if self.owner[rid].is_none() {
+            return 0.0;
+        }
         let r = &self.data.regions[rid];
         2.8 + r.value as f64 * 2.35 + self.region_size(rid) * 0.88
     }
@@ -767,6 +795,28 @@ impl Game {
             ),
         }
         self.sync_soldiers();
+        true
+    }
+
+    /// Occupy an unowned (unknown) region without a war, without resistance and
+    /// without spending any of the occupier's army.
+    fn occupy_unknown_region(&mut self, cid: usize, rid: usize) -> bool {
+        if cid >= self.countries.len()
+            || !self.countries[cid].alive
+            || rid >= self.owner.len()
+            || self.owner[rid].is_some()
+        {
+            return false;
+        }
+        self.transfer_region_raw(rid, Some(cid));
+        let col = self.countries[cid].color;
+        self.pending_captures.push((rid, col));
+        let cname = self.countries[cid].name.clone();
+        let rname = self.data.regions[rid].name.clone();
+        self.log(
+            EventKind::Capture,
+            format!("{cname} осваивает неизвестные земли: {rname} — без сопротивления"),
+        );
         true
     }
 
@@ -1233,6 +1283,40 @@ impl Game {
         }
     }
 
+    /// Neighbouring countries gradually explore and annex adjacent unowned
+    /// (unknown) lands. There is no war, no front, no defender losses and no
+    /// army cost — the white areas simply become part of the neighbouring state.
+    fn maybe_settle_unknown_lands(&mut self) {
+        if !self.owner.iter().any(Option::is_none) {
+            return;
+        }
+        let mut claims: Vec<(usize, usize)> = Vec::new();
+        for cid in 0..self.countries.len() {
+            if !self.countries[cid].alive {
+                continue;
+            }
+            let mut candidates: Vec<usize> = Vec::new();
+            for &rid in &self.owned[cid] {
+                for &nb in &self.data.adj[rid] {
+                    if self.owner[nb].is_none() && !candidates.contains(&nb) {
+                        candidates.push(nb);
+                    }
+                }
+            }
+            if candidates.is_empty() {
+                continue;
+            }
+            if self.rng.f32() >= UNKNOWN_SETTLE_CHANCE {
+                continue;
+            }
+            let idx = (self.rng.next_u64() as usize) % candidates.len();
+            claims.push((cid, candidates[idx]));
+        }
+        for (cid, rid) in claims {
+            self.occupy_unknown_region(cid, rid);
+        }
+    }
+
     fn maybe_start_ai_war(&mut self) {
         if !self.ai_wars
             || self.wars.len() >= MAX_AI_WARS
@@ -1595,6 +1679,7 @@ impl Game {
             }
         }
 
+        self.maybe_settle_unknown_lands();
         self.maybe_start_ai_war();
         self.maybe_change_ideologies();
 
@@ -2555,6 +2640,146 @@ mod tests {
             g.soldiers.is_empty(),
             "soldiers should leave the map when peace is signed"
         );
+    }
+
+    #[test]
+    fn unknown_lands_start_unowned_white_and_offer_zero_resistance() {
+        let expected = [
+            (Scenario::Modern2022, 0),
+            (Scenario::Europe1939, 0),
+            (Scenario::Napoleonic1812, 0),
+            (Scenario::Europe480, 20),
+            (Scenario::Europe862, 13),
+            (Scenario::Europe1380, 2),
+            (Scenario::Europe1548, 1),
+            (Scenario::Europe1709, 0),
+        ];
+        for (scenario, count) in expected {
+            let g = Game::new_scenario(42, scenario);
+            assert_eq!(
+                g.owner.iter().filter(|o| o.is_none()).count(),
+                count,
+                "unexpected unknown-land count in {}",
+                scenario.label()
+            );
+            for (cid, owned) in g.owned.iter().enumerate() {
+                for &rid in owned {
+                    assert_eq!(g.owner[rid], Some(cid));
+                }
+            }
+        }
+
+        for scenario in [Scenario::Europe480, Scenario::Europe862] {
+            let mut g = Game::new_scenario(42, scenario);
+            let region = |name: &str| {
+                g.data
+                    .regions
+                    .iter()
+                    .position(|r| r.name == name)
+                    .unwrap_or_else(|| panic!("region {name} not found"))
+            };
+            // Iceland was uninhabited and unknown in both 480 and 862.
+            assert_eq!(g.owner[region("Рейкьявик")], None);
+            assert!(g.owner[region("Лацио")].is_some());
+
+            for rid in 0..g.owner.len() {
+                if g.owner[rid].is_none() {
+                    assert_eq!(g.capture_cost(rid, false), 0.0);
+                    assert_eq!(g.capture_cost(rid, true), 0.0);
+                    assert_eq!(g.region_defense(rid), 0.0);
+                } else {
+                    assert!(g.capture_cost(rid, false) > 0.0);
+                    assert!(g.region_defense(rid) > 0.0);
+                }
+            }
+
+            // Claiming unknown land via god mode costs nothing and starts no war.
+            let rid = g.owner.iter().position(Option::is_none).unwrap();
+            let cid = (0..g.countries.len())
+                .find(|&c| g.countries[c].alive)
+                .unwrap();
+            let army_before = g.countries[cid].army;
+            let wars_before = g.wars.len();
+            assert!(g.assign_region(rid, cid));
+            assert_eq!(g.owner[rid], Some(cid));
+            assert!(g.owned[cid].contains(&rid));
+            assert_eq!(g.countries[cid].army, army_before);
+            assert_eq!(g.wars.len(), wars_before);
+            assert!(g.capture_cost(rid, false) > 0.0);
+            assert!(g.region_defense(rid) > 0.0);
+        }
+    }
+
+    #[test]
+    fn unknown_lands_can_be_occupied_with_no_army_and_no_resistance() {
+        let mut g = Game::new_scenario(5, Scenario::Europe480);
+        let rid = g.owner.iter().position(Option::is_none).unwrap();
+        let cid = (0..g.countries.len())
+            .find(|&c| g.countries[c].alive)
+            .unwrap();
+        g.countries[cid].army = 0.0;
+        g.pending_captures.clear();
+
+        assert!(g.occupy_unknown_region(cid, rid));
+        assert_eq!(g.owner[rid], Some(cid));
+        assert_eq!(g.countries[cid].army, 0.0);
+        assert!(g.wars.is_empty());
+        assert!(g.soldiers.is_empty());
+        assert!(g.pending_captures.iter().any(|&(r, _)| r == rid));
+        assert!(g.dirty_regions.contains(&rid));
+        assert!(
+            g.events
+                .iter()
+                .any(|e| e.text.contains("неизвестные земли")
+                    && e.text.contains("без сопротивления"))
+        );
+
+        // Already claimed land is not an unknown land anymore.
+        assert!(!g.occupy_unknown_region(cid, rid));
+    }
+
+    #[test]
+    fn neighbouring_countries_peacefully_settle_unknown_lands_over_time() {
+        let mut g = Game::new_scenario(7, Scenario::Europe480);
+        g.ai_wars = false;
+        g.wars.clear();
+        let initial_unknown = g.owner.iter().filter(|o| o.is_none()).count();
+        assert!(initial_unknown > 0);
+        let initial_army: Vec<f64> = g.countries.iter().map(|c| c.army).collect();
+
+        for _ in 0..400 {
+            g.tick_day();
+        }
+
+        let remaining = g.owner.iter().filter(|o| o.is_none()).count();
+        assert!(
+            remaining < initial_unknown,
+            "neighbours should have settled some unknown lands (before {initial_unknown}, after {remaining})"
+        );
+        assert!(
+            g.wars.is_empty(),
+            "settling unknown lands must not start wars"
+        );
+        assert!(
+            g.soldiers.is_empty(),
+            "no battles on unresisted unknown lands"
+        );
+        for (cid, c) in g.countries.iter().enumerate() {
+            assert!(
+                c.army >= initial_army[cid] - 1e-9,
+                "country {cid} lost army while settling unresisted lands"
+            );
+        }
+        for (cid, owned) in g.owned.iter().enumerate() {
+            for &rid in owned {
+                assert_eq!(g.owner[rid], Some(cid));
+            }
+        }
+        assert!(g.events.iter().any(|e| {
+            e.kind == EventKind::Capture
+                && e.text.contains("неизвестные земли")
+                && e.text.contains("без сопротивления")
+        }));
     }
 
     #[test]

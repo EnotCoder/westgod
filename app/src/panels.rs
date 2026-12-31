@@ -445,7 +445,18 @@ impl App {
                 self.rename_for = None;
             }
         } else {
-            ui.label(RichText::new("Ничья земля").size(14.0).color(TEXT_DIM));
+            ui.label(RichText::new("Неизвестные земли").size(14.0).color(TEXT));
+            ui.label(
+                RichText::new(
+                    "Эти земли в этой эпохе ещё неизвестны. Захватываются соседями и через режим «Земли» без сопротивления и без потерь армии.",
+                )
+                .size(12.0)
+                .color(TEXT_DIM),
+            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Захват: 0").size(12.0).color(TEXT_DIM));
+                ui.label(RichText::new("· Оборона: 0").size(12.0).color(TEXT_DIM));
+            });
         }
 
         ui.add_space(8.0);

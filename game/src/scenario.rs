@@ -172,6 +172,10 @@ pub(super) struct ScenarioFile {
     overrides: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     extra_sea_links: Vec<[String; 2]>,
+    /// Region names that were still unknown / uncharted in this era. They start
+    /// unowned (`owner == None`), render white and are taken without resistance.
+    #[serde(default)]
+    unknown: Vec<String>,
     #[serde(default)]
     wars: Vec<[String; 2]>,
 }
@@ -181,6 +185,7 @@ pub struct ScenarioSetup {
     pub data: MapData,
     pub ideologies: Vec<Ideology>,
     pub initial_wars: Vec<(usize, usize)>,
+    pub unknown_regions: Vec<usize>,
 }
 
 pub(super) fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
@@ -197,6 +202,7 @@ pub(super) fn scenario_setup(scenario: Scenario) -> ScenarioSetup {
                 data,
                 ideologies,
                 initial_wars: Vec::new(),
+                unknown_regions: Vec::new(),
             }
         }
         Scenario::Europe1939 => load_file_scenario(
@@ -325,10 +331,22 @@ fn load_file_scenario(scenario: Scenario, source: &str, key: &str) -> ScenarioSe
         })
         .collect();
 
+    let mut unknown_set = std::collections::BTreeSet::new();
+    for name in &file.unknown {
+        let rid = base
+            .regions
+            .iter()
+            .position(|r| &r.name == name)
+            .unwrap_or_else(|| panic!("scenario {key}: unknown region in unknown list: {name}"));
+        unknown_set.insert(rid);
+    }
+    let unknown_regions: Vec<usize> = unknown_set.into_iter().collect();
+
     ScenarioSetup {
         scenario,
         data,
         ideologies,
         initial_wars,
+        unknown_regions,
     }
 }

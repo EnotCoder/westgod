@@ -87,13 +87,15 @@ fn build_lines(lines: &[Vec<[f32; 2]>], sx: f32, sy: f32) -> Option<Path> {
 }
 
 fn region_color<C: CountryColor>(owner: Option<usize>, rid: usize, countries: &[C]) -> Color {
-    let (r, g, b) = match owner {
-        Some(cid) => {
-            let c = countries[cid].color();
-            (c[0] as f32, c[1] as f32, c[2] as f32)
-        }
-        None => (92.0, 100.0, 112.0),
+    let Some(cid) = owner else {
+        // Unknown (unowned) lands are white on the map; a barely perceptible
+        // paper tint keeps neighbouring polygons from merging into one blob.
+        let shade = ((rid as u32).wrapping_mul(2_654_435_761) >> 30) & 0x3;
+        let w = [244, 248, 250, 246][shade as usize];
+        return Color::from_rgba8(w, w, w, 255);
     };
+    let c = countries[cid].color();
+    let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
     // Keep each region on a small, deterministic shade palette.
     let shade = ((rid as u32).wrapping_mul(2_654_435_761) >> 30) & 0x3;
     let v = [0.88, 0.94, 1.0, 1.06][shade as usize];
@@ -718,7 +720,15 @@ pub fn hex_color(s: &str) -> eframe::egui::Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::posterized_channel;
+    use super::{CountryColor, posterized_channel, region_color};
+
+    struct TestCountry([u8; 3]);
+
+    impl CountryColor for TestCountry {
+        fn color(&self) -> [u8; 3] {
+            self.0
+        }
+    }
 
     #[test]
     fn pixel_art_palette_uses_eight_step_channels() {
@@ -727,5 +737,17 @@ mod tests {
                 assert_eq!(posterized_channel(value as f32, brightness) % 8, 0);
             }
         }
+    }
+
+    #[test]
+    fn unknown_unowned_regions_are_white() {
+        let countries = [TestCountry([180, 40, 40]), TestCountry([40, 120, 200])];
+        for rid in 0..64 {
+            let c = region_color(None, rid, &countries);
+            assert!(c.red() >= 0.95 && c.green() >= 0.95 && c.blue() >= 0.95);
+            assert_eq!(c.alpha(), 1.0);
+        }
+        let owned = region_color(Some(0), 0, &countries);
+        assert!(owned.red() < 0.95);
     }
 }

@@ -32,6 +32,35 @@ impl Xf {
     }
 }
 
+/// Connected components of unowned (`owner == None`) regions using map adjacency.
+/// Used to place one "Неизвестные земли" label per contiguous white area.
+fn unknown_components(owner: &[Option<usize>], adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; owner.len()];
+    let mut out = Vec::new();
+    for start in 0..owner.len() {
+        if owner[start].is_some() || seen[start] {
+            continue;
+        }
+        let mut stack = vec![start];
+        seen[start] = true;
+        let mut comp = Vec::new();
+        while let Some(rid) = stack.pop() {
+            comp.push(rid);
+            if let Some(nbs) = adj.get(rid) {
+                for &nb in nbs {
+                    if nb < owner.len() && owner[nb].is_none() && !seen[nb] {
+                        seen[nb] = true;
+                        stack.push(nb);
+                    }
+                }
+            }
+        }
+        comp.sort_unstable();
+        out.push(comp);
+    }
+    out
+}
+
 pub(super) struct PointerDrag {
     pub(super) button: PointerButton,
     pub(super) start: Pos2,
@@ -131,7 +160,9 @@ impl App {
         }
         self.last_painted = Some(rid);
         if self.paint_target.is_none() {
-            self.paint_target = self.game.owner[rid];
+            // On unknown (unowned) land fall back to the already selected
+            // country so clicking with the «Земли» tool claims it at once.
+            self.paint_target = self.game.owner[rid].or(self.selected_country);
             self.selected_country = self.paint_target;
             self.rename_for = None;
         }
@@ -802,6 +833,118 @@ impl App {
             occupied.push(Rect::from_min_size(gpos, size).expand(2.5));
         }
 
+        // Labels for unowned "unknown lands": one label per connected white
+        // cluster so a region of small polygons is not covered by overlapping text.
+        for comp in unknown_components(&self.game.owner, &self.game.data.adj) {
+            let mut min_x = f32::INFINITY;
+            let mut min_y = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            let mut cx = 0.0f32;
+            let mut cy = 0.0f32;
+            let mut wsum = 0.0f32;
+            for &rid in &comp {
+                let r = &self.game.data.regions[rid];
+                let b = r.bbox;
+                let p0 = xf.world_to_screen([b[0], b[1]]);
+                let p1 = xf.world_to_screen([b[2], b[3]]);
+                min_x = min_x.min(p0.x);
+                min_y = min_y.min(p0.y);
+                max_x = max_x.max(p1.x);
+                max_y = max_y.max(p1.y);
+                let w = r.area.max(1e-7);
+                cx += r.label[0] * w;
+                cy += r.label[1] * w;
+                wsum += w;
+            }
+            let centroid = if wsum > 0.0 {
+                [cx / wsum, cy / wsum]
+            } else {
+                self.game.data.regions[comp[0]].label
+            };
+            // Anchor on the unknown region label closest to the cluster center.
+            let anchor = comp
+                .iter()
+                .map(|&rid| self.game.data.regions[rid].label)
+                .min_by(|a, b| {
+                    let da = (a[0] - centroid[0]).powi(2) + (a[1] - centroid[1]).powi(2);
+                    let db = (b[0] - centroid[0]).powi(2) + (b[1] - centroid[1]).powi(2);
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .unwrap_or(centroid);
+            let sp = xf.world_to_screen(anchor);
+            if !rect.shrink(8.0).contains(sp) {
+                continue;
+            }
+            let bw = max_x - min_x;
+            let bh = max_y - min_y;
+            let font_size = (label_size - 1.0).max(10.5);
+            let full = self.cached_galley(&painter, 2, "Неизвестные земли", font_size, None);
+            let (galley, size) = if bw >= full.size().x * 0.82 && bh >= full.size().y * 1.05 {
+                let size = full.size();
+                (full, size)
+            } else {
+                let short = self.cached_galley(
+                    &painter,
+                    2,
+                    "Неизвестно",
+                    (font_size - 0.5).max(10.0),
+                    None,
+                );
+                let size = short.size();
+                if (bw >= size.x * 0.78 && bh >= size.y * 0.95)
+                    || (zoom >= 2.2 && bh >= size.y * 0.8)
+                {
+                    (short, size)
+                } else {
+                    continue;
+                }
+            };
+            let clear_y = size.y * 0.5 + 4.0;
+            let clear_x = size.x * 0.5 + 6.0;
+            let candidates = [
+                sp,
+                sp + vec2(0.0, -clear_y),
+                sp + vec2(0.0, clear_y),
+                sp + vec2(-clear_x, 0.0),
+                sp + vec2(clear_x, 0.0),
+                sp + vec2(0.0, -2.0 * clear_y),
+                sp + vec2(0.0, 2.0 * clear_y),
+            ];
+            let mut chosen = None;
+            for center in candidates.iter().copied() {
+                let rr = Rect::from_min_size(center - size * 0.5, size);
+                if !in_bounds(rr) {
+                    continue;
+                }
+                if capital_boxes.iter().any(|cb| cb.intersects(rr)) {
+                    continue;
+                }
+                if occupied.iter().any(|o| o.expand(1.5).intersects(rr)) {
+                    continue;
+                }
+                chosen = Some(rr);
+                break;
+            }
+            let Some(lr) = chosen else { continue };
+            // Dark slate text with a soft light halo reads well on white land.
+            let halo = Color32::from_rgba_unmultiplied(252, 252, 250, 225);
+            for d in [
+                vec2(-1.1, 0.0),
+                vec2(1.1, 0.0),
+                vec2(0.0, -1.1),
+                vec2(0.0, 1.1),
+            ] {
+                painter.galley(lr.min + d, galley.clone(), halo);
+            }
+            painter.galley(
+                lr.min,
+                galley,
+                Color32::from_rgba_unmultiplied(62, 72, 90, 245),
+            );
+            occupied.push(lr.expand(2.0));
+        }
+
         // Capital markers and labels.
         let mut capitals: Vec<usize> = (0..self.game.countries.len())
             .filter(|&cid| {
@@ -1001,16 +1144,18 @@ impl App {
             if self.drag.as_ref().map_or(true, |d| !d.moved) {
                 let r = &self.game.data.regions[hr];
                 let owner = self.game.owner[hr];
-                let cost = self.game.capture_cost(hr, false).round() as i64;
-                let defense = self.game.region_defense(hr).round() as i64;
                 let line2 = match owner {
-                    Some(cid) => format!(
-                        "{}  ·  ценность {}  ·  захват {}  ·  оборона {}",
-                        self.game.countries[cid].name, r.value, cost, defense
-                    ),
+                    Some(cid) => {
+                        let cost = self.game.capture_cost(hr, false).round() as i64;
+                        let defense = self.game.region_defense(hr).round() as i64;
+                        format!(
+                            "{}  ·  ценность {}  ·  захват {}  ·  оборона {}",
+                            self.game.countries[cid].name, r.value, cost, defense
+                        )
+                    }
                     None => format!(
-                        "Ничья земля  ·  ценность {}  ·  захват {}  ·  оборона {}",
-                        r.value, cost, defense
+                        "Неизвестные земли  ·  ценность {}  ·  захват без сопротивления",
+                        r.value
                     ),
                 };
                 let g1 = self.cached_galley(&painter, 0, &r.name, 13.5, None);
@@ -1046,7 +1191,7 @@ impl App {
                 let accent = owner
                     .and_then(|cid| self.game.countries.get(cid))
                     .map(|c| Color32::from_rgb(c.color[0], c.color[1], c.color[2]))
-                    .unwrap_or(Color32::from_rgb(110, 120, 134));
+                    .unwrap_or(Color32::from_rgb(248, 248, 248));
                 painter.rect_filled(
                     Rect::from_min_size(rr.min + vec2(4.0, 6.0), vec2(4.0, h - 12.0)),
                     0.0,
@@ -1081,6 +1226,23 @@ impl App {
             0.0,
             Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 130)),
             StrokeKind::Inside,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unknown_components;
+
+    #[test]
+    fn unknown_components_groups_only_adjacent_unowned_regions() {
+        let owner = vec![Some(0), None, None, Some(0), None];
+        let adj = vec![vec![1], vec![0, 2], vec![1, 3], vec![2, 4], vec![3]];
+        assert_eq!(unknown_components(&owner, &adj), vec![vec![1, 2], vec![4]]);
+        assert!(unknown_components(&[Some(0), Some(1)], &[vec![1], vec![0]]).is_empty());
+        assert_eq!(
+            unknown_components(&[None, None], &[vec![1], vec![0]]),
+            vec![vec![0, 1]]
         );
     }
 }

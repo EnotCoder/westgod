@@ -942,6 +942,73 @@ mod tests {
     }
 
     #[test]
+    fn unknown_lands_render_white_and_recolor_on_capture() {
+        for scenario in [Scenario::Europe480, Scenario::Europe862] {
+            let mut g = Game::new_scenario(42, scenario);
+            let mut r = engine::render::MapRenderer::new(&g.data);
+            r.rebuild_full(&g.data, &g.owner, &g.countries);
+            let img = r.image();
+            let sx = r.width as f32 / g.data.aspect;
+            let sy = r.height as f32;
+            // Brightest interior sample of a region avoids dark border strokes.
+            let interior_pixel = |rid: usize, img: &eframe::egui::ColorImage| -> Option<(usize, usize)> {
+                let b = g.data.regions[rid].bbox;
+                let mut best: Option<((usize, usize), u32)> = None;
+                for iy in 0..9 {
+                    for ix in 0..9 {
+                        let x = b[0] + (b[2] - b[0]) * (ix as f32 + 0.5) / 9.0;
+                        let y = b[1] + (b[3] - b[1]) * (iy as f32 + 0.5) / 9.0;
+                        if engine::data::region_at(&g.data, x, y) == Some(rid) {
+                            let px = (x * sx).floor().min((r.width - 1) as f32) as usize;
+                            let py = (y * sy).floor().min((r.height - 1) as f32) as usize;
+                            let p = img.pixels[py * r.width as usize + px];
+                            let lum = p.r() as u32 + p.g() as u32 + p.b() as u32;
+                            if best.is_none_or(|(_, bl)| lum > bl) {
+                                best = Some(((px, py), lum));
+                            }
+                        }
+                    }
+                }
+                best.map(|(pos, _)| pos)
+            };
+
+            let mut sampled = Vec::new();
+            for (rid, owner) in g.owner.iter().enumerate() {
+                if owner.is_some() {
+                    continue;
+                }
+                if let Some((px, py)) = interior_pixel(rid, &img) {
+                    let p = img.pixels[py * r.width as usize + px];
+                    assert!(
+                        p.r() >= 235 && p.g() >= 235 && p.b() >= 235,
+                        "unknown region {rid} should render white on {scenario:?}, got {p:?}"
+                    );
+                    sampled.push((rid, px, py));
+                }
+            }
+            assert!(!sampled.is_empty(), "expected sampled unknown regions");
+
+            // Capture one unknown region: its white pixel must take the new owner's color.
+            let (target, px, py) = sampled[0];
+            let cid = (0..g.countries.len())
+                .find(|&c| {
+                    let col = g.countries[c].color;
+                    c != 0 && col[0].min(col[1]).min(col[2]) < 200
+                })
+                .unwrap_or(0);
+            assert!(g.assign_region(target, cid));
+            let dirty = std::mem::take(&mut g.dirty_regions);
+            r.update(&g.data, &g.owner, &g.countries, &dirty);
+            let updated = r.image();
+            let p = updated.pixels[py * r.width as usize + px];
+            assert!(
+                !(p.r() >= 235 && p.g() >= 235 && p.b() >= 235),
+                "captured unknown region should no longer be white, got {p:?}"
+            );
+        }
+    }
+
+    #[test]
     fn incremental_update_returns_small_rects() {
         let mut g = Game::new(999);
         let de = g
