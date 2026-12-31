@@ -95,7 +95,8 @@ pub struct App {
     front_tex: Option<TextureHandle>,
     /// Cached text layouts for map labels so frames do not re-layout fonts.
     galley_cache: RefCell<HashMap<GalleyKey, Arc<Galley>>>,
-    /// Clean map mode (toggled with H): hide all UI, labels and markers.
+    /// Clean map mode (toggled with H): hide UI panels and gameplay overlays,
+    /// keeping country names, capitals and unknown-land labels on the map.
     map_only: bool,
     rendered_version: u64,
     rendered_front_key: u64,
@@ -134,7 +135,19 @@ const SPEEDS: [f32; 4] = [1.0, 2.0, 4.0, 8.0];
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
+        let bold_fam = Self::install_style(ctx);
 
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x1234_5678_9ABC_DEF0);
+        let game = Game::new_scenario(seed, Scenario::Europe1939);
+        let mut renderer = MapRenderer::new(&game.data);
+        renderer.rebuild_full(&game.data, &game.owner, &game.countries);
+        Self::from_parts(ctx, game, renderer, bold_fam)
+    }
+
+    fn install_style(ctx: &egui::Context) -> FontFamily {
         // ---- Fonts --------------------------------------------------------
         // Handjet is a pixel display font with full Cyrillic support. Embedding
         // it keeps the pixel UI identical on every machine while the default
@@ -209,14 +222,16 @@ impl App {
         style.spacing.button_padding = vec2(10.0, 5.0);
         style.spacing.scroll = egui::style::ScrollStyle::solid();
         ctx.set_style(style);
+        bold_fam
+    }
 
+    fn from_parts(
+        ctx: &egui::Context,
+        game: Game,
+        mut renderer: MapRenderer,
+        bold_fam: FontFamily,
+    ) -> Self {
         // ---- Game + initial map texture ----------------------------------
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0x1234_5678_9ABC_DEF0);
-        let game = Game::new_scenario(seed, Scenario::Europe1939);
-        let mut renderer = MapRenderer::new(&game.data);
         renderer.rebuild_full(&game.data, &game.owner, &game.countries);
         let tex = ctx.load_texture("europe_map", renderer.image(), TextureOptions::NEAREST);
         let border_tex = ctx.load_texture(
@@ -753,7 +768,20 @@ impl eframe::App for App {
         self.handle_shortcuts(ctx);
         self.simulate(ctx);
         self.rebuild_texture_if_needed(ctx);
+        self.show_game_panels(ctx);
 
+        // Rebuild map if a click in the panels/map changed ownership; keep
+        // animations smooth while unpaused.
+        let dirty = self.rendered_version != self.game.visual_version;
+        let animating = !self.flashes.is_empty() || self.drag.is_some();
+        if dirty || animating || !self.paused {
+            ctx.request_repaint();
+        }
+    }
+}
+
+impl App {
+    fn show_game_panels(&mut self, ctx: &egui::Context) {
         if !self.map_only {
             let top_frame = egui::Frame::new()
                 .fill(PANEL_BG)
@@ -761,6 +789,10 @@ impl eframe::App for App {
                 .stroke(Stroke::new(2.0_f32, BORDER));
             egui::TopBottomPanel::top("top_bar")
                 .frame(top_frame)
+                .resizable(true)
+                .show_separator_line(true)
+                .default_height(52.0)
+                .height_range(44.0..=200.0)
                 .show(ctx, |ui| self.show_top(ui));
             if self.screen != Screen::Playing {
                 ctx.request_repaint();
@@ -776,14 +808,20 @@ impl eframe::App for App {
             } else {
                 (262.0, 332.0)
             };
+            let left_max = (win_w * 0.45).clamp(240.0, 600.0);
+            let right_max = (win_w * 0.5).clamp(280.0, 720.0);
             egui::SidePanel::left("left_panel")
-                .resizable(false)
-                .exact_width(left_w)
+                .resizable(true)
+                .show_separator_line(true)
+                .default_width(left_w)
+                .width_range(190.0..=left_max)
                 .frame(side_frame)
                 .show(ctx, |ui| self.show_left(ui));
             egui::SidePanel::right("right_panel")
-                .resizable(false)
-                .exact_width(right_w)
+                .resizable(true)
+                .show_separator_line(true)
+                .default_width(right_w)
+                .width_range(236.0..=right_max)
                 .frame(side_frame)
                 .show(ctx, |ui| self.show_right(ui));
         }
@@ -794,14 +832,6 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(map_frame)
             .show(ctx, |ui| self.show_map(ui));
-
-        // Rebuild map if a click in the panels/map changed ownership; keep
-        // animations smooth while unpaused.
-        let dirty = self.rendered_version != self.game.visual_version;
-        let animating = !self.flashes.is_empty() || self.drag.is_some();
-        if dirty || animating || !self.paused {
-            ctx.request_repaint();
-        }
     }
 }
 

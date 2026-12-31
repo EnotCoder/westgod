@@ -15,146 +15,176 @@ impl App {
     // Top bar
     // ---------------------------------------------------------------------
     pub(super) fn show_top(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            let title = ui
-                .add(
-                    egui::Label::new(
-                        RichText::new("West God")
-                            .size(18.0)
-                            .color(ACCENT)
-                            .family(self.bold_fam.clone()),
-                    )
-                    .sense(Sense::click()),
-                )
-                .on_hover_text("Вернуться в главное меню (M / Esc)");
-            if title.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                ui.painter().line_segment(
-                    [
-                        pos2(title.rect.left(), title.rect.bottom()),
-                        pos2(title.rect.right(), title.rect.bottom()),
-                    ],
-                    Stroke::new(2.0_f32, ACCENT),
+        let avail_h = ui.available_height();
+        // Fill the panel's (possibly user-stretched) height so TopBottomPanel
+        // remembers the dragged height instead of snapping back to content size.
+        ui.set_min_height(avail_h);
+        let avail_w = ui.available_width();
+        let single_row = avail_w >= if self.paused { 1020.0 } else { 950.0 };
+        if single_row {
+            let pad_top = ((avail_h - 38.0) * 0.5).max(0.0);
+            ui.add_space(pad_top);
+            ui.horizontal(|ui| {
+                self.top_tool_buttons(ui);
+                let rem_w = ui.available_width();
+                let ctrl_w = rem_w.min(if self.paused { 520.0 } else { 455.0 });
+                ui.allocate_ui_with_layout(
+                    vec2(rem_w, ui.available_height()),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.allocate_ui_with_layout(
+                            vec2(ctrl_w, ui.available_height()),
+                            Layout::left_to_right(Align::Center),
+                            |ui| self.top_controls(ui),
+                        );
+                    },
                 );
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                self.top_tool_buttons(ui);
+            });
+            ui.horizontal_wrapped(|ui| {
+                self.top_controls(ui);
+            });
+        }
+    }
+
+    fn top_tool_buttons(&mut self, ui: &mut egui::Ui) {
+        let title = ui
+            .add(
+                egui::Label::new(
+                    RichText::new("West God")
+                        .size(18.0)
+                        .color(ACCENT)
+                        .family(self.bold_fam.clone()),
+                )
+                .sense(Sense::click()),
+            )
+            .on_hover_text("Вернуться в главное меню (M / Esc)");
+        if title.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            ui.painter().line_segment(
+                [
+                    pos2(title.rect.left(), title.rect.bottom()),
+                    pos2(title.rect.right(), title.rect.bottom()),
+                ],
+                Stroke::new(2.0_f32, ACCENT),
+            );
+        }
+        if title.clicked() {
+            self.open_main_menu();
+        }
+        ui.add_space(4.0);
+        ui.separator();
+        for tool in [
+            Tool::Cursor,
+            Tool::Assign,
+            Tool::NewCountry,
+            Tool::War,
+            Tool::Peace,
+        ] {
+            let active = self.tool == tool;
+            let text_color = if active {
+                Color32::from_rgb(18, 22, 30)
+            } else {
+                TEXT
+            };
+            let btn = egui::Button::new(
+                RichText::new(tool.label())
+                    .size(13.5)
+                    .color(text_color)
+                    .family(self.bold_fam.clone()),
+            )
+            .fill(if active {
+                ACCENT
+            } else {
+                Color32::from_rgb(22, 36, 56)
+            })
+            .stroke(Stroke::new(1.5_f32, if active { ACCENT } else { BORDER }))
+            .corner_radius(0.0);
+            let resp = ui.add(btn).on_hover_text(tool.tip());
+            if resp.clicked() {
+                self.set_tool(tool);
             }
-            if title.clicked() {
-                self.open_main_menu();
-            }
-            ui.add_space(4.0);
-            ui.separator();
-            for tool in [
-                Tool::Cursor,
-                Tool::Assign,
-                Tool::NewCountry,
-                Tool::War,
-                Tool::Peace,
-            ] {
-                let active = self.tool == tool;
-                let text_color = if active {
-                    Color32::from_rgb(18, 22, 30)
+        }
+    }
+
+    fn top_controls(&mut self, ui: &mut egui::Ui) {
+        let pause_label = if self.paused { "> Пуск" } else { "Пауза" };
+        let pause_btn = egui::Button::new(
+            RichText::new(pause_label)
+                .size(if self.paused { 14.0 } else { 13.0 })
+                .color(if self.paused {
+                    Color32::from_rgb(22, 24, 28)
                 } else {
                     TEXT
-                };
-                let btn = egui::Button::new(
-                    RichText::new(tool.label())
-                        .size(13.5)
-                        .color(text_color)
-                        .family(self.bold_fam.clone()),
-                )
-                .fill(if active {
-                    ACCENT
-                } else {
-                    Color32::from_rgb(22, 36, 56)
                 })
-                .stroke(Stroke::new(1.5_f32, if active { ACCENT } else { BORDER }))
-                .corner_radius(0.0);
-                let resp = ui.add(btn).on_hover_text(tool.tip());
-                if resp.clicked() {
-                    self.set_tool(tool);
-                }
-            }
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    RichText::new(self.game.date_string())
-                        .size(13.0)
-                        .color(if self.paused { ACCENT } else { TEXT_DIM }),
-                )
-                .on_hover_text(format!("День {}", self.game.day));
-                ui.add_space(4.0);
-                for (idx, label) in [(3usize, "8×"), (2, "4×"), (1, "2×"), (0, "1×")] {
-                    let active = self.speed_idx == idx && !self.paused;
-                    let col = if active {
-                        Color32::from_rgb(16, 24, 34)
-                    } else if self.paused {
-                        Color32::from_rgb(104, 122, 144)
-                    } else {
-                        TEXT
-                    };
-                    let btn = egui::Button::new(RichText::new(label).size(12.5).color(col))
-                        .fill(if active {
-                            ACCENT2
-                        } else {
-                            Color32::from_rgb(22, 36, 56)
-                        })
-                        .stroke(Stroke::new(1.5_f32, if active { ACCENT2 } else { BORDER }))
-                        .corner_radius(0.0)
-                        .min_size(vec2(36.0, 0.0));
-                    if ui.add(btn).clicked() {
-                        self.speed_idx = idx;
-                        self.paused = false;
-                    }
-                }
-                let pause_label = if self.paused {
-                    "> Пуск"
-                } else {
-                    "Пауза"
-                };
-                let pause_btn = egui::Button::new(
-                    RichText::new(pause_label)
-                        .size(if self.paused { 14.0 } else { 13.0 })
-                        .color(if self.paused {
-                            Color32::from_rgb(22, 24, 28)
-                        } else {
-                            TEXT
-                        })
-                        .family(self.bold_fam.clone()),
-                )
-                .fill(if self.paused {
-                    ACCENT
-                } else {
-                    Color32::from_rgb(22, 36, 56)
-                })
-                .stroke(Stroke::new(
-                    2.0_f32,
-                    if self.paused {
-                        Color32::from_rgb(255, 232, 170)
-                    } else {
-                        BORDER
-                    },
-                ))
+                .family(self.bold_fam.clone()),
+        )
+        .fill(if self.paused {
+            ACCENT
+        } else {
+            Color32::from_rgb(22, 36, 56)
+        })
+        .stroke(Stroke::new(
+            2.0_f32,
+            if self.paused {
+                Color32::from_rgb(255, 232, 170)
+            } else {
+                BORDER
+            },
+        ))
+        .corner_radius(0.0)
+        .min_size(vec2(72.0, 0.0));
+        if ui
+            .add(pause_btn)
+            .on_hover_text("Пробел — пуск / пауза")
+            .clicked()
+        {
+            self.paused = !self.paused;
+        }
+        if self.paused {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(58, 44, 17))
+                .stroke(Stroke::new(1.5_f32, ACCENT))
                 .corner_radius(0.0)
-                .min_size(vec2(72.0, 0.0));
-                if ui
-                    .add(pause_btn)
-                    .on_hover_text("Пробел — пуск / пауза")
-                    .clicked()
-                {
-                    self.paused = !self.paused;
-                }
-                if self.paused {
-                    egui::Frame::new()
-                        .fill(Color32::from_rgb(58, 44, 17))
-                        .stroke(Stroke::new(1.5_f32, ACCENT))
-                        .corner_radius(0.0)
-                        .inner_margin(egui::Margin::symmetric(8, 3))
-                        .show(ui, |ui| {
-                            ui.label(self.rich_bold("ПАУЗА", 12.0, ACCENT));
-                        });
-                }
-                ui.separator();
-            });
-        });
+                .inner_margin(egui::Margin::symmetric(8, 3))
+                .show(ui, |ui| {
+                    ui.label(self.rich_bold("ПАУЗА", 12.0, ACCENT));
+                });
+        }
+        ui.separator();
+        for (idx, label) in [(0usize, "1×"), (1, "2×"), (2, "4×"), (3, "8×")] {
+            let active = self.speed_idx == idx && !self.paused;
+            let col = if active {
+                Color32::from_rgb(16, 24, 34)
+            } else if self.paused {
+                Color32::from_rgb(104, 122, 144)
+            } else {
+                TEXT
+            };
+            let btn = egui::Button::new(RichText::new(label).size(12.5).color(col))
+                .fill(if active {
+                    ACCENT2
+                } else {
+                    Color32::from_rgb(22, 36, 56)
+                })
+                .stroke(Stroke::new(1.5_f32, if active { ACCENT2 } else { BORDER }))
+                .corner_radius(0.0)
+                .min_size(vec2(36.0, 0.0));
+            if ui.add(btn).clicked() {
+                self.speed_idx = idx;
+                self.paused = false;
+            }
+        }
+        ui.separator();
+        ui.label(
+            RichText::new(self.game.date_string())
+                .size(13.0)
+                .color(if self.paused { ACCENT } else { TEXT_DIM }),
+        )
+        .on_hover_text(format!("День {}", self.game.day));
     }
 
     // ---------------------------------------------------------------------
@@ -326,6 +356,12 @@ impl App {
                         );
                         p.rect_filled(Rect::from_center_size(led, vec2(6.0, 6.0)), 0.0, RED);
                     }
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                    }
+                    let resp = resp.on_hover_text(format!(
+                        "{name}\n{sub}\nКлик — выбрать · потяните правый край панели, чтобы расширить её"
+                    ));
                     if resp.clicked() {
                         clicked_country = Some(cid);
                     }
@@ -931,6 +967,8 @@ impl App {
             "Идеологию страны можно сменить в её панели справа; сами страны меняют её крайне редко.",
             "Колесо — масштаб (при приближении границы рисуются векторно и остаются чёткими); перетаскивание, ПКМ или СКМ — сдвиг карты.",
             "Во время войны приблизьте карту — на фронтах появятся точки солдат: атакующие бегут в чужую область, пока не перебьют её защитников и не захватят её.",
+            "Края левой, правой и верхней панелей можно тянуть мышью — менять их ширину и высоту, если что-то не помещается.",
+            "H — чистая карта без панелей, но со столицами и названиями государств (повторное нажатие возвращает интерфейс).",
             "Пробел — пуск / пауза, M или Esc — главное меню, ПКМ — отмена, R — сбросить вид, 1–5 — инструменты.",
         ] {
             ui.label(

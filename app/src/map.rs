@@ -298,7 +298,7 @@ impl App {
     pub(super) fn hint_text(&self) -> String {
         match self.tool {
             Tool::Cursor => {
-                "Клик — выбрать область · Колесо — масштаб (резкие регионы и границы) · Перетаскивание — сдвиг карты · H — только карта"
+                "Клик — выбрать область · Колесо — масштаб (резкие регионы и границы) · Перетаскивание — сдвиг карты · H — чистая карта со столицами и названиями"
                     .to_string()
             }
             Tool::Assign => match self.paint_target {
@@ -416,7 +416,9 @@ impl App {
             };
             if let (Some(btn), Some(pos)) = (pressed, latest_pos) {
                 if rect.contains(pos) {
-                    let painting = btn == PointerButton::Primary && self.tool == Tool::Assign;
+                    let painting = !self.map_only
+                        && btn == PointerButton::Primary
+                        && self.tool == Tool::Assign;
                     self.drag = Some(PointerDrag {
                         button: btn,
                         start: pos,
@@ -466,13 +468,15 @@ impl App {
                 let released = ctx.input(|i| i.pointer.button_released(d.button));
                 if !d.painting && !d.moved && released {
                     let click_pos = cur;
-                    if d.button == PointerButton::Primary {
-                        let xf_now = self.compute_xf(rect);
-                        if rect.contains(click_pos) {
-                            self.primary_click(click_pos, &xf_now);
+                    if !self.map_only {
+                        if d.button == PointerButton::Primary {
+                            let xf_now = self.compute_xf(rect);
+                            if rect.contains(click_pos) {
+                                self.primary_click(click_pos, &xf_now);
+                            }
+                        } else if d.button == PointerButton::Secondary {
+                            self.cancel_action();
                         }
-                    } else if d.button == PointerButton::Secondary {
-                        self.cancel_action();
                     }
                 }
                 self.drag = None;
@@ -499,19 +503,21 @@ impl App {
         if let Some(tex) = &self.coast_tex {
             painter.image(tex.id(), dest, uv, Color32::WHITE);
         }
-        paint_soldiers(
-            &painter,
-            &xf,
-            &self.game.soldiers,
-            &self.game.countries,
-            rect,
-            self.view_zoom,
-            self.accum,
-        );
+        if !self.map_only {
+            paint_soldiers(
+                &painter,
+                &xf,
+                &self.game.soldiers,
+                &self.game.countries,
+                rect,
+                self.view_zoom,
+                self.accum,
+            );
+        }
 
         // Hover detection.
         let hovering_drag_pan = self.drag.as_ref().map_or(false, |d| d.moved && !d.painting);
-        self.hovered_region = if hovering_drag_pan {
+        self.hovered_region = if hovering_drag_pan || self.map_only {
             None
         } else {
             hover_pos.filter(|p| rect.contains(*p)).and_then(|p| {
@@ -522,8 +528,11 @@ impl App {
 
         // Cursor icon.
         if hover_pos.map_or(false, |p| rect.contains(p)) {
-            let icon = if self.drag.as_ref().map_or(false, |d| d.moved && !d.painting) {
+            let panning = self.drag.as_ref().map_or(false, |d| d.moved && !d.painting);
+            let icon = if panning {
                 CursorIcon::Grabbing
+            } else if self.map_only {
+                CursorIcon::Default
             } else if self.tool == Tool::Cursor {
                 CursorIcon::PointingHand
             } else {
@@ -532,22 +541,24 @@ impl App {
             ctx.set_cursor_icon(icon);
         }
 
-        // Clean map mode: leave only the rendered map, without labels, markers
-        // or other overlays.
-        if self.map_only {
-            return;
+        // Clean map mode (H) skips gameplay overlays below but keeps country
+        // names, capital markers/names and unknown-land labels further down.
+        if !self.map_only {
+            self.draw_gameplay_overlays(&painter, &xf, rect);
         }
 
-        // ---- Overlays -----------------------------------------------------
-        let zoom = self.view_zoom;
+        self.draw_map_labels(&painter, &xf, rect, hover_pos);
+    }
+
+    fn draw_gameplay_overlays(&self, painter: &egui::Painter, xf: &Xf, rect: Rect) {
         // Pending war/peace country highlight (vector, unlike pixel country borders).
         if let Some(pc) = self.pending_country {
             if pc < self.game.countries.len() {
                 let col = Color32::from_rgba_unmultiplied(255, 110, 110, 220);
                 for &rid in &self.game.owned[pc] {
                     Self::draw_region_outline(
-                        &painter,
-                        &xf,
+                        painter,
+                        xf,
                         &self.game.data.regions[rid],
                         col,
                         2.4,
@@ -562,8 +573,8 @@ impl App {
                 let col = Color32::from_rgba_unmultiplied(255, 214, 108, 175);
                 for &rid in &self.game.owned[sc] {
                     Self::draw_region_outline(
-                        &painter,
-                        &xf,
+                        painter,
+                        xf,
                         &self.game.data.regions[rid],
                         col,
                         2.2,
@@ -579,8 +590,8 @@ impl App {
                     let col = Color32::from_rgba_unmultiplied(255, 214, 108, 120);
                     for &rid in &self.game.owned[t] {
                         Self::draw_region_outline(
-                            &painter,
-                            &xf,
+                            painter,
+                            xf,
                             &self.game.data.regions[rid],
                             col,
                             1.8,
@@ -594,8 +605,8 @@ impl App {
         if let Some(hr) = self.hovered_region {
             if Some(hr) != self.selected_region {
                 Self::draw_region_outline(
-                    &painter,
-                    &xf,
+                    painter,
+                    xf,
                     &self.game.data.regions[hr],
                     Color32::from_rgba_unmultiplied(255, 255, 255, 130),
                     1.5,
@@ -627,8 +638,8 @@ impl App {
             let col = Color32::from_rgba_unmultiplied(f.color[0], f.color[1], f.color[2], a);
             let glow = Color32::from_rgba_unmultiplied(f.color[0], f.color[1], f.color[2], a / 4);
             let region = &self.game.data.regions[f.region];
-            Self::draw_region_outline(&painter, &xf, region, glow, 8.0 * t + 2.0, rect);
-            Self::draw_region_outline(&painter, &xf, region, col, 2.2 + 2.0 * t, rect);
+            Self::draw_region_outline(painter, xf, region, glow, 8.0 * t + 2.0, rect);
+            Self::draw_region_outline(painter, xf, region, col, 2.2 + 2.0 * t, rect);
         }
 
         // Battle progress bars.
@@ -643,8 +654,8 @@ impl App {
             for f in &war.fronts {
                 if f.progress > 0.01 {
                     Self::draw_front_bar(
-                        &painter,
-                        &xf,
+                        painter,
+                        xf,
                         &self.game.data.regions[f.target],
                         f.progress,
                         bar_col(f.attacker),
@@ -689,6 +700,16 @@ impl App {
             );
         }
 
+    }
+
+    fn draw_map_labels(
+        &self,
+        painter: &egui::Painter,
+        xf: &Xf,
+        rect: Rect,
+        hover_pos: Option<Pos2>,
+    ) {
+        let zoom = self.view_zoom;
         // Country labels.
         let label_size = 12.0 + 0.35 * (zoom - 1.0).min(5.0);
         let cap_r = 3.3 + 0.55 * (zoom - 1.0).min(4.0);
@@ -712,7 +733,7 @@ impl App {
             if !rect.contains(sp) {
                 continue;
             }
-            let selected = self.selected_country == Some(cid);
+            let selected = !self.map_only && self.selected_country == Some(cid);
             let r = if selected { cap_r + 1.2 } else { cap_r };
             let half = r + 2.4;
             capital_boxes.push(Rect::from_center_size(sp, vec2(half * 2.0, half * 2.0)));
@@ -729,13 +750,13 @@ impl App {
                 continue;
             }
             let territory = self.game.territory_units(cid);
-            let selected = self.selected_country == Some(cid);
+            let selected = !self.map_only && self.selected_country == Some(cid);
             let font_size = if territory >= 12.0 {
                 label_size + 1.5
             } else {
                 label_size
             };
-            let galley = self.cached_galley(&painter, 0, &c.name, font_size, None);
+            let galley = self.cached_galley(painter, 0, &c.name, font_size, None);
             let tw = galley.size().x;
             let th = galley.size().y;
 
@@ -879,7 +900,7 @@ impl App {
             let bw = max_x - min_x;
             let bh = max_y - min_y;
             let font_size = (label_size - 1.0).max(10.5);
-            let full = self.cached_galley(&painter, 2, "Неизвестные земли", font_size, None);
+            let full = self.cached_galley(painter, 2, "Неизвестные земли", font_size, None);
             let (galley, size) = if bw >= full.size().x * 0.82 && bh >= full.size().y * 1.05 {
                 let size = full.size();
                 (full, size)
@@ -969,7 +990,7 @@ impl App {
             if !rect.contains(sp) {
                 continue;
             }
-            let selected = self.selected_country == Some(cid);
+            let selected = !self.map_only && self.selected_country == Some(cid);
             let r = if selected { cap_r + 1.2 } else { cap_r };
             let side = r * 2.0;
             painter.rect_filled(
@@ -1013,13 +1034,13 @@ impl App {
             if name.is_empty() {
                 continue;
             }
-            let selected = self.selected_country == Some(cid);
+            let selected = !self.map_only && self.selected_country == Some(cid);
             let text_col = if selected {
                 ACCENT
             } else {
                 Color32::from_rgb(255, 242, 212)
             };
-            let galley = self.cached_galley(&painter, 1, &name, cap_font_size, None);
+            let galley = self.cached_galley(painter, 1, &name, cap_font_size, None);
             let pad = vec2(5.0, 2.0);
             let size = galley.size() + pad * 2.0;
             let r = if selected { cap_r + 1.9 } else { cap_r + 1.7 };
@@ -1076,11 +1097,17 @@ impl App {
             painter.galley(lr.min + pad, galley, text_col);
         }
 
+        // Clean map mode stops after labels and capitals: no hint pill, pause
+        // banner or hover tooltip.
+        if self.map_only {
+            return;
+        }
+
         // Hint pill at the top of the map.
         let hint_bottom = {
             let hint = self.hint_text();
             let wrap = (rect.width() - 44.0).max(80.0);
-            let galley = self.cached_galley(&painter, 2, &hint, 13.0, Some(wrap));
+            let galley = self.cached_galley(painter, 2, &hint, 13.0, Some(wrap));
             let w = (galley.size().x + 28.0).min(rect.width() - 12.0);
             let h = galley.size().y + 14.0;
             let pill = Rect::from_center_size(
@@ -1107,7 +1134,7 @@ impl App {
         // Prominent pause banner so a frozen simulation never looks like a
         // hung game, especially since every scenario opens paused.
         if self.paused {
-            let title = self.cached_galley(&painter, 1, "ПАУЗА", 21.0, None);
+            let title = self.cached_galley(painter, 1, "ПАУЗА", 21.0, None);
             let sub = self.cached_galley(
                 &painter,
                 2,
@@ -1158,8 +1185,8 @@ impl App {
                         r.value
                     ),
                 };
-                let g1 = self.cached_galley(&painter, 0, &r.name, 13.5, None);
-                let g2 = self.cached_galley(&painter, 2, &line2, 11.5, None);
+                let g1 = self.cached_galley(painter, 0, &r.name, 13.5, None);
+                let g2 = self.cached_galley(painter, 2, &line2, 11.5, None);
                 let w = g1.size().x.max(g2.size().x) + 22.0;
                 let h = g1.size().y + g2.size().y + 16.0;
                 let mut tl = hp + vec2(16.0, 18.0);
