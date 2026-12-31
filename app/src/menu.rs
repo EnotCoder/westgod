@@ -259,6 +259,91 @@ fn era_card(ui: &mut egui::Ui, scenario: Scenario, w: f32, h: f32, bold_fam: &Fo
     clicked
 }
 
+/// UV sub-rectangle of the map texture covering `rect` with its original
+/// aspect ratio (cropping overflow instead of stretching), plus slow drift/zoom.
+fn menu_backdrop_uv(map_aspect: f32, rect: Rect, time: f32) -> Rect {
+    let map_aspect = map_aspect.max(1e-3);
+    let rect_aspect = (rect.width() / rect.height().max(1.0)).max(1e-3);
+    // Drawing a UV slice (vis_w x vis_h) into `rect` keeps proportions when
+    // (vis_w / vis_h) * map_aspect == rect_aspect. Take the largest such slice
+    // inside [0, 1] so it fills the window without borders.
+    let (base_w, base_h) = if rect_aspect >= map_aspect {
+        // Window is wider than the map: fit width, crop top and bottom.
+        (1.0, map_aspect / rect_aspect)
+    } else {
+        // Window is narrower than the map: fit height, crop left and right.
+        (rect_aspect / map_aspect, 1.0)
+    };
+    // Slow Ken Burns zoom + drift, kept inside the map's bounds.
+    let zoom = 1.10 + 0.035 * (time * 0.17).sin();
+    let vis_w = (base_w / zoom).clamp(0.0, 1.0);
+    let vis_h = (base_h / zoom).clamp(0.0, 1.0);
+    let drift_x = 0.030 * (time * 0.11).sin();
+    let drift_y = 0.020 * (time * 0.13 + 1.2).cos();
+    let u0 = (0.5 + drift_x - vis_w * 0.5).clamp(0.0, 1.0 - vis_w);
+    let v0 = (0.5 + drift_y - vis_h * 0.5).clamp(0.0, 1.0 - vis_h);
+    Rect::from_min_max(pos2(u0, v0), pos2(u0 + vis_w, v0 + vis_h))
+}
+
+/// Era cards laid out as centered rows (a short last row is centered too).
+/// Explicit positions are used instead of `egui::Grid`, which ignores
+/// `vertical_centered` and always starts cells from the left edge.
+fn show_era_cards(ui: &mut egui::Ui, window_rect: Rect, bold_fam: &FontFamily) -> Option<Scenario> {
+    let mut chosen = None;
+    let gap = 16.0;
+    let side = 24.0;
+    let count = Scenario::ALL.len();
+    let columns = if window_rect.width() >= 1180.0 {
+        4
+    } else if window_rect.width() >= 760.0 {
+        3
+    } else {
+        2
+    };
+    let columns_f = columns as f32;
+    let rows = count.div_ceil(columns) as f32;
+    let card_h = (window_rect.height() * 0.34).clamp(300.0, 330.0);
+    let k = (window_rect.width() / 1440.0).clamp(0.72, 1.18);
+    let grid_h = rows * card_h + (rows - 1.0) * gap;
+    let scroll_h = (window_rect.height() - 178.0 * k).clamp(280.0, grid_h);
+
+    egui::ScrollArea::vertical()
+        .id_salt("era_select_cards")
+        .max_height(scroll_h)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let avail_w = ui.available_width();
+            let card_w =
+                ((avail_w - 2.0 * side - gap * (columns_f - 1.0)) / columns_f).clamp(230.0, 405.0);
+            // Reserve the grid height for the scroll area without creating a
+            // widget that could cover the cards.
+            let (_, block) = ui.allocate_space(vec2(avail_w, grid_h));
+
+            for (row, chunk) in Scenario::ALL.chunks(columns).enumerate() {
+                let row_len = chunk.len() as f32;
+                let row_w = row_len * card_w + (row_len - 1.0) * gap;
+                let row_left = block.center().x - row_w * 0.5;
+                let top = block.top() + row as f32 * (card_h + gap);
+                for (col, &sc) in chunk.iter().enumerate() {
+                    let card_rect = Rect::from_min_size(
+                        pos2(row_left + col as f32 * (card_w + gap), top),
+                        vec2(card_w, card_h),
+                    );
+                    let mut card_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt(("era_card", sc.label()))
+                            .max_rect(card_rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    if era_card(&mut card_ui, sc, card_w, card_h, bold_fam) {
+                        chosen = Some(sc);
+                    }
+                }
+            }
+        });
+    chosen
+}
+
 impl App {
     /// Paint the current map as a dark, full-window backdrop for the menus,
     /// with a slow camera drift and zoom.
@@ -271,22 +356,13 @@ impl App {
     ) {
         painter.rect_filled(rect, 0.0, Color32::from_rgb(5, 10, 19));
         if let Some(tex) = &self.tex {
-            let map_aspect = self.game.data.aspect;
-            let rect_aspect = (rect.width() / rect.height().max(1.0)).max(0.1);
-            let (base_w, base_h) = if rect_aspect > map_aspect {
-                (map_aspect / rect_aspect, 1.0)
+            let tex_size = tex.size_vec2();
+            let map_aspect = if tex_size.y > 0.0 {
+                tex_size.x / tex_size.y
             } else {
-                (1.0, rect_aspect / map_aspect)
+                self.game.data.aspect
             };
-            // Slow Ken Burns zoom + drift, kept inside the map's bounds.
-            let zoom = 1.10 + 0.035 * (time * 0.17).sin();
-            let vis_w = (base_w / zoom).min(1.0);
-            let vis_h = (base_h / zoom).min(1.0);
-            let drift_x = 0.030 * (time * 0.11).sin();
-            let drift_y = 0.020 * (time * 0.13 + 1.2).cos();
-            let u0 = (0.5 + drift_x - vis_w * 0.5).clamp(0.0, 1.0 - vis_w);
-            let v0 = (0.5 + drift_y - vis_h * 0.5).clamp(0.0, 1.0 - vis_h);
-            let uv = Rect::from_min_max(pos2(u0, v0), pos2(u0 + vis_w, v0 + vis_h));
+            let uv = menu_backdrop_uv(map_aspect, rect, time);
             painter.image(
                 tex.id(),
                 rect,
@@ -410,44 +486,7 @@ impl App {
                 ui.add_space(12.0 * k);
             });
 
-            let gap = 16.0;
-            let side = 24.0;
-            let count = Scenario::ALL.len();
-            let columns = if rect.width() >= 1180.0 {
-                4
-            } else if rect.width() >= 760.0 {
-                3
-            } else {
-                2
-            };
-            let columns_f = columns as f32;
-            let card_w = ((rect.width() - 2.0 * side - gap * (columns_f - 1.0)) / columns_f)
-                .clamp(230.0, 405.0);
-            let rows = count.div_ceil(columns) as f32;
-            let card_h = (rect.height() * 0.34).clamp(300.0, 330.0);
-            let scroll_h =
-                (rect.height() - 178.0 * k).clamp(280.0, rows * card_h + (rows - 1.0) * gap);
-            egui::ScrollArea::vertical()
-                .id_salt("era_select_cards")
-                .max_height(scroll_h)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        egui::Grid::new("era_select_grid")
-                            .num_columns(columns)
-                            .spacing(vec2(gap, gap))
-                            .show(ui, |ui| {
-                                for (i, sc) in Scenario::ALL.into_iter().enumerate() {
-                                    if era_card(ui, sc, card_w, card_h, &self.bold_fam) {
-                                        chosen = Some(sc);
-                                    }
-                                    if (i + 1) % columns == 0 {
-                                        ui.end_row();
-                                    }
-                                }
-                            });
-                    });
-                });
+            chosen = show_era_cards(ui, rect, &self.bold_fam);
             ui.add_space(10.0);
             ui.vertical_centered(|ui| {
                 let resp = menu_button(ui, "< НАЗАД", 190.0 * k, 42.0, false, &self.bold_fam);
@@ -651,6 +690,206 @@ impl App {
         if cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.loading = None;
             self.screen = Screen::EraSelect;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_backdrop_uv_preserves_aspect_ratio_and_stays_in_bounds() {
+        for map_aspect in [1.44305_f32, 1.0, 2.4] {
+            for (w, h) in [
+                (1920.0, 1080.0),
+                (3440.0, 1440.0), // ultrawide
+                (1440.0, 880.0),  // default window
+                (1020.0, 640.0),  // minimum window
+                (800.0, 1200.0),  // tall portrait window
+                (1000.0, 1000.0),
+            ] {
+                let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h));
+                for time in [0.0_f32, 4.2, 19.5, 61.0, 240.0] {
+                    let uv = menu_backdrop_uv(map_aspect, rect, time);
+                    assert!(
+                        uv.min.x >= -1e-5
+                            && uv.min.y >= -1e-5
+                            && uv.max.x <= 1.0 + 1e-5
+                            && uv.max.y <= 1.0 + 1e-5,
+                        "uv slice must stay inside texture: {uv:?}"
+                    );
+                    let src_aspect = (uv.width() / uv.height()) * map_aspect;
+                    let dst_aspect = w / h;
+                    let rel_err = (src_aspect - dst_aspect).abs() / dst_aspect;
+                    assert!(
+                        rel_err < 1e-4,
+                        "stretched map at {w}x{h} (map_aspect={map_aspect}, t={time}): \
+                         src_aspect={src_aspect}, dst_aspect={dst_aspect}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn run_era_frame(
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        events: Vec<egui::Event>,
+    ) -> (egui::FullOutput, Option<Scenario>) {
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
+            events,
+            ..Default::default()
+        };
+        let mut chosen = None;
+        let out = ctx.run(raw, |ctx| {
+            let frame = egui::Frame::new()
+                .fill(PANEL_BG)
+                .inner_margin(egui::Margin::same(0));
+            egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+                let rect = ui.max_rect();
+                chosen = show_era_cards(ui, rect, &FontFamily::Proportional);
+            });
+        });
+        (out, chosen)
+    }
+
+    fn rendered_card_rects(out: &egui::FullOutput) -> Vec<Rect> {
+        let mut rects: Vec<Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == Color32::from_rgb(12, 23, 39)
+                        && (290.0..=340.0).contains(&r.rect.height()) =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        rects.sort_by(|a, b| {
+            if (a.top() - b.top()).abs() > 5.0 {
+                a.top().partial_cmp(&b.top()).unwrap()
+            } else {
+                a.left().partial_cmp(&b.left()).unwrap()
+            }
+        });
+        rects
+    }
+
+    #[test]
+    fn era_select_cards_are_centered_in_every_row() {
+        for (w, h) in [
+            (2560.0, 1440.0),
+            (1920.0, 1080.0),
+            (1440.0, 880.0),
+            (1100.0, 800.0), // 3 columns -> short last row of 2 cards
+            (1020.0, 640.0), // minimum window size -> scrolling + short last row
+            (740.0, 700.0),  // 2 columns
+        ] {
+            let ctx = egui::Context::default();
+            let size = vec2(w, h);
+            let mut out = None;
+            for _ in 0..4 {
+                out = Some(run_era_frame(&ctx, size, Vec::new()).0);
+            }
+            let rects = rendered_card_rects(&out.unwrap());
+            assert_eq!(
+                rects.len(),
+                Scenario::ALL.len(),
+                "expected all era cards at {w}x{h}, got {rects:?}"
+            );
+
+            let columns = if w >= 1180.0 {
+                4
+            } else if w >= 760.0 {
+                3
+            } else {
+                2
+            };
+            let mut index = 0;
+            while index < rects.len() {
+                let row_end = (index + columns).min(rects.len());
+                let row = &rects[index..row_end];
+                let first = row.first().unwrap();
+                let last = row.last().unwrap();
+                let row_mid = (first.left() + last.right()) * 0.5;
+                // Up to half a scrollbar width (~6-8px) off the window center when
+                // the vertical scrollbar is visible, otherwise dead center.
+                let offset = (row_mid - w * 0.5).abs();
+                assert!(
+                    offset < 12.0,
+                    "row {index}..{row_end} off-center at {w}x{h}: row_mid={row_mid} (offset {offset}px), row={row:?}"
+                );
+                for pair in row.windows(2) {
+                    let gap_x = pair[1].left() - pair[0].right();
+                    assert!(
+                        (gap_x - 16.0).abs() < 1.5,
+                        "unexpected horizontal gap {gap_x} at {w}x{h}: {pair:?}"
+                    );
+                    assert!(
+                        (pair[0].top() - pair[1].top()).abs() < 0.5,
+                        "cards in one row are misaligned vertically: {row:?}"
+                    );
+                }
+                index = row_end;
+            }
+        }
+    }
+
+    #[test]
+    fn clicking_centered_card_selects_only_that_scenario() {
+        for (w, h) in [(1920.0, 1080.0), (1100.0, 800.0)] {
+            let ctx = egui::Context::default();
+            let size = vec2(w, h);
+            for _ in 0..4 {
+                run_era_frame(&ctx, size, Vec::new());
+            }
+            // Click a few cards across different rows; move the pointer out of
+            // the cards before measuring so hover highlighting doesn't change fills.
+            for target in [0usize, 3, 4] {
+                run_era_frame(&ctx, size, vec![egui::Event::PointerGone]);
+                let out = run_era_frame(&ctx, size, vec![egui::Event::PointerGone]).0;
+                let rects = rendered_card_rects(&out);
+                assert_eq!(rects.len(), Scenario::ALL.len());
+                let pos = rects[target].center();
+                run_era_frame(
+                    &ctx,
+                    size,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+                let (_, chosen) = run_era_frame(
+                    &ctx,
+                    size,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: false,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+                assert_eq!(
+                    chosen,
+                    Some(Scenario::ALL[target]),
+                    "click at {pos:?} in {w}x{h} selected {chosen:?}, expected {:?}",
+                    Scenario::ALL[target]
+                );
+                // Let hover/tooltip state settle before next click.
+                run_era_frame(&ctx, size, Vec::new());
+            }
         }
     }
 }
