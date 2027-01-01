@@ -9,7 +9,9 @@ use super::{
     ACCENT, ACCENT2, App, BORDER, GREEN, RED, ROW_BG, TEXT, TEXT_DIM, Tool, ideology_color,
 };
 use engine::data::{NEW_COLORS, parse_hex};
-use game::{EventKind, Ideology};
+use game::{EventKind, Ideology, REGION_MIL_MAX};
+
+use super::menu::ArmyBrushScope;
 
 impl App {
     // ---------------------------------------------------------------------
@@ -21,7 +23,8 @@ impl App {
         // remembers the dragged height instead of snapping back to content size.
         ui.set_min_height(avail_h);
         let avail_w = ui.available_width();
-        let single_row = avail_w >= if self.paused { 1020.0 } else { 950.0 };
+        let single_row =
+            self.tool != Tool::Army && avail_w >= if self.paused { 1020.0 } else { 950.0 };
         if single_row {
             let pad_top = ((avail_h - 38.0) * 0.5).max(0.0);
             ui.add_space(pad_top);
@@ -81,6 +84,7 @@ impl App {
         for tool in [
             Tool::Cursor,
             Tool::Assign,
+            Tool::Army,
             Tool::NewCountry,
             Tool::War,
             Tool::Peace,
@@ -107,6 +111,79 @@ impl App {
             let resp = ui.add(btn).on_hover_text(tool.tip());
             if resp.clicked() {
                 self.set_tool(tool);
+            }
+        }
+
+        if self.tool == Tool::Army {
+            ui.separator();
+            ui.label(RichText::new("Кисть:").size(12.0).color(TEXT_DIM));
+            for (ruin, label, active_col, tip) in [
+                (
+                    false,
+                    "Улучшать",
+                    Color32::from_rgb(38, 92, 62),
+                    "Каждый мазок повышает уровень выбранных параметров (Shift временно разоряет)",
+                ),
+                (
+                    true,
+                    "Разорять",
+                    Color32::from_rgb(110, 40, 40),
+                    "Каждый мазок снижает уровень выбранных параметров (Shift временно улучшает)",
+                ),
+            ] {
+                let active = self.army_brush_ruin == ruin;
+                let btn = egui::Button::new(
+                    RichText::new(label)
+                        .size(12.0)
+                        .color(if active { TEXT } else { TEXT_DIM }),
+                )
+                .fill(if active { active_col } else { ROW_BG })
+                .stroke(Stroke::new(1.5_f32, if active { TEXT_DIM } else { BORDER }))
+                .corner_radius(0.0);
+                if ui.add(btn).on_hover_text(tip).clicked() {
+                    self.army_brush_ruin = ruin;
+                }
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Что:").size(12.0).color(TEXT_DIM));
+            for scope in [
+                ArmyBrushScope::Both,
+                ArmyBrushScope::Fort,
+                ArmyBrushScope::Recruit,
+            ] {
+                let active = self.army_brush_scope == scope;
+                let btn = egui::Button::new(
+                    RichText::new(scope.label())
+                        .size(12.0)
+                        .color(if active { Color32::from_rgb(18, 22, 30) } else { TEXT }),
+                )
+                .fill(if active { ACCENT } else { ROW_BG })
+                .stroke(Stroke::new(1.5_f32, if active { ACCENT } else { BORDER }))
+                .corner_radius(0.0);
+                if ui
+                    .add(btn)
+                    .on_hover_text("Какие параметры области меняет кисть")
+                    .clicked()
+                {
+                    self.army_brush_scope = scope;
+                }
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Шаг:").size(12.0).color(TEXT_DIM));
+            for step in [1.0_f32, 2.0, 5.0] {
+                let active = (self.army_brush_step - step).abs() < 0.01;
+                let btn = egui::Button::new(
+                    RichText::new(format!("{}", step as i32))
+                        .size(12.0)
+                        .color(if active { Color32::from_rgb(18, 22, 30) } else { TEXT }),
+                )
+                .fill(if active { ACCENT } else { ROW_BG })
+                .stroke(Stroke::new(1.5_f32, if active { ACCENT } else { BORDER }))
+                .corner_radius(0.0)
+                .min_size(vec2(24.0, 0.0));
+                if ui.add(btn).clicked() {
+                    self.army_brush_step = step;
+                }
             }
         }
     }
@@ -504,6 +581,10 @@ impl App {
 
         ui.add_space(8.0);
         ui.separator();
+        self.region_mil_editor(ui, rid, owner);
+
+        ui.add_space(8.0);
+        ui.separator();
         self.section_title(ui, "БОГ-РЕЖИМ");
 
         if ui
@@ -579,6 +660,189 @@ impl App {
                 .size(11.0)
                 .color(TEXT_DIM),
         );
+    }
+
+    /// Segmented 0..10 level bar with −/+ buttons. Returns a new value if edited.
+    fn mil_param_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        title: &str,
+        value: f32,
+        bar_color: Color32,
+        tip: &str,
+    ) -> Option<f32> {
+        let mut result = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(title).size(12.5).color(TEXT));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let shift = ui.input(|i| i.modifiers.shift);
+                let step = if shift { 5.0_f32 } else { 1.0_f32 };
+                let btn_style = |label: &str| {
+                    egui::Button::new(RichText::new(label).size(13.0).color(TEXT))
+                        .fill(ROW_BG)
+                        .stroke(Stroke::new(1.5_f32, BORDER))
+                        .corner_radius(0.0)
+                        .min_size(vec2(26.0, 21.0))
+                };
+                if ui
+                    .add(btn_style("+"))
+                    .on_hover_text(format!("Повысить (+{}) · Shift — +5", step as i32))
+                    .clicked()
+                {
+                    result = Some((value + step).min(REGION_MIL_MAX));
+                }
+                ui.label(
+                    RichText::new(format!("{:.1}", value))
+                        .size(12.5)
+                        .color(bar_color),
+                );
+                if ui
+                    .add(btn_style("−"))
+                    .on_hover_text(format!("Понизить (−{}) · Shift — −5", step as i32))
+                    .clicked()
+                {
+                    result = Some((value - step).max(0.0));
+                }
+            });
+        });
+        let width = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
+        resp.on_hover_text(tip);
+        let p = ui.painter();
+        p.rect_filled(rect, 0.0, Color32::from_rgb(10, 17, 28));
+        let gap = 2.0;
+        let cell_w = ((rect.width() - gap * 9.0) / 10.0).max(2.0);
+        for i in 0..10 {
+            let x0 = rect.left() + i as f32 * (cell_w + gap);
+            let cell = Rect::from_min_size(pos2(x0, rect.top() + 1.0), vec2(cell_w, rect.height() - 2.0));
+            let on = value >= i as f32 + 0.5;
+            p.rect_filled(
+                cell,
+                0.0,
+                if on {
+                    bar_color
+                } else {
+                    Color32::from_rgb(28, 42, 62)
+                },
+            );
+        }
+        ui.add_space(3.0);
+        result
+    }
+
+    fn region_mil_editor(&mut self, ui: &mut egui::Ui, rid: usize, owner: Option<usize>) {
+        self.section_title(ui, "АРМИЯ ОБЛАСТИ");
+        let mil = self.game.region_mil(rid);
+        if let Some(v) = self.mil_param_row(
+            ui,
+            "Укрепления",
+            mil.fort,
+            Color32::from_rgb(240, 188, 92),
+            "Местный гарнизон и укрепления: повышают оборону области, цену её захвата и число местных защитников в бою. Соседние свои области с сильными укреплениями делятся местными гарнизонами.",
+        ) {
+            self.game.set_region_mil(rid, v, mil.recruit);
+        }
+        if let Some(v) = self.mil_param_row(
+            ui,
+            "Военная база",
+            mil.recruit,
+            Color32::from_rgb(110, 220, 140),
+            "Казармы, склады и военное производство: повышают дневной прирост и лимит армии владельца, пропускную способность фронта и число местных штурмовых отрядов из этой области.",
+        ) {
+            self.game.set_region_mil(rid, mil.fort, v);
+        }
+
+        ui.horizontal_wrapped(|ui| {
+            let small_btn = |label: &str, col: Color32| {
+                egui::Button::new(RichText::new(label).size(11.5).color(col))
+                    .fill(ROW_BG)
+                    .stroke(Stroke::new(1.5_f32, BORDER))
+                    .corner_radius(0.0)
+            };
+            if ui
+                .add(small_btn("Максимум", GREEN))
+                .on_hover_text("Укрепления и база = 10")
+                .clicked()
+            {
+                self.game.set_region_mil(rid, REGION_MIL_MAX, REGION_MIL_MAX);
+            }
+            if ui
+                .add(small_btn("Разорить", RED))
+                .on_hover_text("Укрепления и база = 0: область почти не даёт ни обороны, ни призыва")
+                .clicked()
+            {
+                self.game.set_region_mil(rid, 0.0, 0.0);
+            }
+            if ui
+                .add(small_btn("Сброс", TEXT))
+                .on_hover_text("Вернуть начальные для этого сценария уровни")
+                .clicked()
+            {
+                self.game.reset_region_mil(rid);
+            }
+        });
+
+        ui.add_space(4.0);
+        if let Some(cid) = owner {
+            let def = self.game.region_defense(rid).round() as i64;
+            let cost = self.game.capture_cost(rid, false).round() as i64;
+            let naval_cost = self.game.capture_cost(rid, true).round() as i64;
+            ui.label(
+                RichText::new(format!("Оборона: {}  ·  Захват: {} (десант {})", def, cost, naval_cost))
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            );
+            let mob = self.game.mobilization_mult(cid);
+            ui.label(
+                RichText::new(format!("Мобилизация страны: ×{:.2}", mob))
+                    .size(11.5)
+                    .color(TEXT_DIM),
+            )
+            .on_hover_text(
+                "Множитель военных баз страны к дневному приросту и лимиту армии. Средний уровень баз ~2.0 даёт ×1.0, 0 — ×0.5, 10 — ×3.0.",
+            );
+            if self.game.region_supplied(rid) {
+                ui.label(
+                    RichText::new("Снабжение: есть путь до столицы (или снабжение по морю)")
+                        .size(11.0)
+                        .color(GREEN),
+                );
+            } else {
+                ui.label(
+                    RichText::new("Отрезана от столицы! Оборона ×0.7, захват ×0.8, призыв ×0.35")
+                        .size(11.0)
+                        .color(RED),
+                );
+            }
+        } else {
+            ui.label(
+                RichText::new("Земля ничья: уровни сохранятся и начнут работать с первым владельцем.")
+                    .size(11.0)
+                    .color(TEXT_DIM),
+            );
+        }
+        ui.label(
+            RichText::new("Штурм рушит укрепления (−60%) и базу (−25%). Мирная передача сохраняет.")
+                .size(10.5)
+                .color(TEXT_DIM),
+        );
+        ui.add_space(4.0);
+        if ui
+            .add(
+                egui::Button::new(RichText::new("Кисть «Армия» (6)").size(12.0).color(TEXT))
+                    .fill(if self.tool == Tool::Army {
+                        Color32::from_rgb(38, 92, 62)
+                    } else {
+                        Color32::from_rgb(30, 50, 78)
+                    })
+                    .stroke(Stroke::new(1.5_f32, Color32::from_rgb(60, 96, 140)))
+                    .corner_radius(0.0),
+            )
+            .on_hover_text("Красить укрепления и базы сразу по множеству областей на карте")
+            .clicked()
+        {
+            self.set_tool(Tool::Army);
+        }
     }
 
     fn country_panel(&mut self, ui: &mut egui::Ui, cid: usize) {
@@ -825,6 +1089,22 @@ impl App {
         ui.add_space(8.0);
         ui.separator();
         self.section_title(ui, "АРМИЯ · ДАР БОГА");
+        if c.alive {
+            let mob = self.game.mobilization_mult(cid);
+            ui.label(
+                RichText::new(format!(
+                    "Военные базы областей: ×{:.2}  ·  прирост {:.1}/день",
+                    mob,
+                    self.game.army_growth(cid)
+                ))
+                .size(11.5)
+                .color(TEXT_DIM),
+            )
+            .on_hover_text(
+                "Множитель зависит от среднего уровня «Военная база» областей страны (отрезанные от столицы областей учитываются на 35%). Улучшайте области вручную или кистью «Армия» (6).",
+            );
+            ui.add_space(2.0);
+        }
         ui.horizontal_wrapped(|ui| {
             for (label, delta) in [("+50", 50.0), ("+200", 200.0), ("-50", -50.0)] {
                 let enabled = c.alive;

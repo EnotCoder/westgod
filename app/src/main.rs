@@ -36,7 +36,7 @@ use engine::data::parse_hex;
 use engine::render::MapRenderer;
 use game::{Game, Ideology, Scenario};
 use map::{PointerDrag, Xf};
-use menu::{Screen, Tool};
+use menu::{ArmyBrushScope, Screen, Tool};
 
 const PANEL_BG: Color32 = Color32::from_rgb(12, 20, 32);
 const PANEL_BG2: Color32 = Color32::from_rgb(18, 29, 46);
@@ -393,6 +393,10 @@ pub struct App {
     hovered_region: Option<usize>,
     drag: Option<PointerDrag>,
     last_painted: Option<usize>,
+    /// «Армия» brush mode: false = fortify/mobilize, true = ruin. Shift inverts.
+    army_brush_ruin: bool,
+    army_brush_scope: ArmyBrushScope,
+    army_brush_step: f32,
 
     paused: bool,
     speed_idx: usize,
@@ -553,6 +557,9 @@ impl App {
             hovered_region: None,
             drag: None,
             last_painted: None,
+            army_brush_ruin: false,
+            army_brush_scope: ArmyBrushScope::Both,
+            army_brush_step: 2.0,
             paused: true,
             speed_idx: 0,
             accum: 0.0,
@@ -967,7 +974,7 @@ impl App {
         if ctx.wants_keyboard_input() {
             return;
         }
-        let (space, esc, r, h, c, m, k1, k2, k3, k4, k5) = ctx.input(|i| {
+        let (space, esc, r, h, c, m, x, k1, k2, k3, k4, k5, k6) = ctx.input(|i| {
             (
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::Escape),
@@ -975,11 +982,13 @@ impl App {
                 i.key_pressed(Key::H),
                 i.key_pressed(Key::C),
                 i.key_pressed(Key::M),
+                i.key_pressed(Key::X),
                 i.key_pressed(Key::Num1),
                 i.key_pressed(Key::Num2),
                 i.key_pressed(Key::Num3),
                 i.key_pressed(Key::Num4),
                 i.key_pressed(Key::Num5),
+                i.key_pressed(Key::Num6),
             )
         });
         if space {
@@ -1014,6 +1023,12 @@ impl App {
         }
         if k5 {
             self.set_tool(Tool::Peace);
+        }
+        if k6 {
+            self.set_tool(Tool::Army);
+        }
+        if x && self.tool == Tool::Army {
+            self.army_brush_ruin = !self.army_brush_ruin;
         }
     }
 }

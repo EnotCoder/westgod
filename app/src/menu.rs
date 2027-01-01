@@ -15,6 +15,7 @@ use game::Scenario;
 pub(super) enum Tool {
     Cursor,
     Assign,
+    Army,
     NewCountry,
     War,
     Peace,
@@ -25,6 +26,7 @@ impl Tool {
         match self {
             Tool::Cursor => "Курсор",
             Tool::Assign => "Земли",
+            Tool::Army => "Армия",
             Tool::NewCountry => "Новая страна",
             Tool::War => "Война",
             Tool::Peace => "Мир",
@@ -32,11 +34,40 @@ impl Tool {
     }
     pub(super) fn tip(self) -> &'static str {
         match self {
-            Tool::Cursor => "Выбирать области и государства на карте",
-            Tool::Assign => "Присваивать области выбранной стране (клик или перетаскивание)",
-            Tool::NewCountry => "Создать новое государство из выбранной области",
-            Tool::War => "Объявить войну: кликните по области первой страны, затем второй",
-            Tool::Peace => "Заключить мир: кликните по области первой страны, затем второй",
+            Tool::Cursor => "Выбирать области и государства на карте (1)",
+            Tool::Assign => "Присваивать области выбранной стране — клик или перетаскивание (2)",
+            Tool::Army => {
+                "Кисть армии: ЛКМ — прокачать область, Shift+ЛКМ — разорить (6). ПКМ — сдвиг карты"
+            }
+            Tool::NewCountry => "Создать новое государство из выбранной области (3)",
+            Tool::War => "Объявить войну: кликните по области первой страны, затем второй (4)",
+            Tool::Peace => "Заключить мир: кликните по области первой страны, затем второй (5)",
+        }
+    }
+}
+
+/// Which regional military stat the «Армия» brush changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ArmyBrushScope {
+    Both,
+    Fort,
+    Recruit,
+}
+
+impl ArmyBrushScope {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            ArmyBrushScope::Both => "Всё",
+            ArmyBrushScope::Fort => "Укрепл.",
+            ArmyBrushScope::Recruit => "База",
+        }
+    }
+
+    pub(super) fn full_label(self) -> &'static str {
+        match self {
+            ArmyBrushScope::Both => "укрепления + база",
+            ArmyBrushScope::Fort => "укрепления",
+            ArmyBrushScope::Recruit => "военная база",
         }
     }
 }

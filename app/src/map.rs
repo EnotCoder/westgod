@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Color32, CursorIcon, PointerButton, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
 };
 
-use super::{ACCENT, App, TEXT, TEXT_DIM, Tool};
+use super::{ACCENT, App, ArmyBrushScope, GREEN, RED, TEXT, TEXT_DIM, Tool};
 use engine::data::{RegionDef, region_at};
 use game::{Country, EventKind, Soldier, SoldierSide};
 
@@ -181,6 +181,31 @@ impl App {
         }
     }
 
+    /// «Армия» brush stroke over one region: raises or ruins its fortifications
+    /// and/or military base. Never changes selection or ownership, and touches
+    /// each region at most once per stroke via `last_painted`.
+    pub(super) fn paint_army_at(&mut self, pos: Pos2, xf: &Xf, shift: bool) {
+        let w = xf.screen_to_world(pos);
+        let Some(rid) = region_at(&self.game.data, w[0], w[1]) else {
+            return;
+        };
+        if self.last_painted == Some(rid) {
+            return;
+        }
+        self.last_painted = Some(rid);
+        let ruin = self.army_brush_ruin ^ shift;
+        let d = if ruin {
+            -self.army_brush_step
+        } else {
+            self.army_brush_step
+        };
+        match self.army_brush_scope {
+            ArmyBrushScope::Both => self.game.adjust_region_mil(rid, d, d),
+            ArmyBrushScope::Fort => self.game.adjust_region_mil(rid, d, 0.0),
+            ArmyBrushScope::Recruit => self.game.adjust_region_mil(rid, 0.0, d),
+        }
+    }
+
     pub(super) fn primary_click(&mut self, pos: Pos2, xf: &Xf) {
         let w = xf.screen_to_world(pos);
         let hit = region_at(&self.game.data, w[0], w[1]);
@@ -196,6 +221,8 @@ impl App {
                     self.rename_for = None;
                 }
             }
+            // Army brush paints on press/drag; a release without painting is a no-op.
+            Tool::Army => {}
             Tool::Assign => {
                 self.last_painted = None;
                 self.paint_at(pos, xf);
@@ -304,7 +331,7 @@ impl App {
         match self.tool {
             Tool::Cursor => {
                 format!(
-                    "Клик — выбрать область · Колесо — масштаб · Перетаскивание — сдвиг карты · H — чистая карта · {}",
+                    "Клик — выбрать · Колесо — масштаб · Перетаскивание — сдвиг · H — чистая карта · 6 — кисть армии · {}",
                     city_hint
                 )
             }
@@ -334,6 +361,12 @@ impl App {
                 ),
                 _ => "Мир: выберите первую страну (кликните по её области)".to_string(),
             },
+            Tool::Army => format!(
+                "Кисть армии: {} · {} · шаг {} · ЛКМ — красить · Shift/X — наоборот · ПКМ — сдвиг",
+                if self.army_brush_ruin { "разорять" } else { "улучшать" },
+                self.army_brush_scope.full_label(),
+                self.army_brush_step as i32,
+            ),
         }
     }
 
@@ -425,7 +458,7 @@ impl App {
                 if rect.contains(pos) {
                     let painting = !self.map_only
                         && btn == PointerButton::Primary
-                        && self.tool == Tool::Assign;
+                        && matches!(self.tool, Tool::Assign | Tool::Army);
                     self.drag = Some(PointerDrag {
                         button: btn,
                         start: pos,
@@ -436,7 +469,12 @@ impl App {
                     self.last_painted = None;
                     if painting {
                         let xf_now = self.compute_xf(rect);
-                        self.paint_at(pos, &xf_now);
+                        if self.tool == Tool::Army {
+                            let shift = ctx.input(|i| i.modifiers.shift);
+                            self.paint_army_at(pos, &xf_now, shift);
+                        } else {
+                            self.paint_at(pos, &xf_now);
+                        }
                     }
                 }
             }
@@ -447,9 +485,14 @@ impl App {
             let down = ctx.input(|i| i.pointer.button_down(d.button));
             let cur = latest_pos.unwrap_or(d.last);
             if d.painting {
-                if cur != d.last && rect.contains(cur) {
+                if cur != d.last && rect.contains(cur) && !self.map_only {
                     let xf_now = self.compute_xf(rect);
-                    self.paint_at(cur, &xf_now);
+                    if self.tool == Tool::Army {
+                        let shift = ctx.input(|i| i.modifiers.shift);
+                        self.paint_army_at(cur, &xf_now, shift);
+                    } else {
+                        self.paint_at(cur, &xf_now);
+                    }
                 }
                 d.last = cur;
             } else {
@@ -459,8 +502,8 @@ impl App {
                         d.moved = true;
                     }
                     if d.moved {
-                        let allow_pan =
-                            d.button != PointerButton::Primary || self.tool != Tool::Assign;
+                        let allow_pan = d.button != PointerButton::Primary
+                            || !matches!(self.tool, Tool::Assign | Tool::Army);
                         if allow_pan {
                             self.view_pan += delta;
                             self.clamp_pan(rect);
@@ -481,7 +524,7 @@ impl App {
                             if rect.contains(click_pos) {
                                 self.primary_click(click_pos, &xf_now);
                             }
-                        } else if d.button == PointerButton::Secondary {
+                        } else if d.button == PointerButton::Secondary && self.tool != Tool::Army {
                             self.cancel_action();
                         }
                     }
@@ -617,6 +660,25 @@ impl App {
                     &self.game.data.regions[hr],
                     Color32::from_rgba_unmultiplied(255, 255, 255, 130),
                     1.5,
+                    rect,
+                );
+            }
+        }
+        // Army brush hover preview: green for improve, red for ruin.
+        if self.tool == Tool::Army {
+            if let Some(hr) = self.hovered_region {
+                let shift = painter.ctx().input(|i| i.modifiers.shift);
+                let col = if self.army_brush_ruin ^ shift {
+                    Color32::from_rgba_unmultiplied(255, 96, 96, 235)
+                } else {
+                    Color32::from_rgba_unmultiplied(110, 240, 150, 235)
+                };
+                Self::draw_region_outline(
+                    painter,
+                    xf,
+                    &self.game.data.regions[hr],
+                    col,
+                    2.4,
                     rect,
                 );
             }
@@ -1216,6 +1278,147 @@ impl App {
             return;
         }
 
+        // Regional military badges: compact "fort / recruit" pills while the
+        // Army brush is active, and a subtle fort badge on heavily fortified
+        // regions when zoomed in. Collision-checked against labels/capitals.
+        {
+            let army_tool = self.tool == Tool::Army;
+            if army_tool || zoom >= 1.5 {
+                let font_size = if army_tool { 10.5 } else { 9.5 };
+                let mut candidates: Vec<(f32, usize)> = Vec::new();
+                for rid in 0..self.game.data.regions.len() {
+                    let m = self.game.region_mil(rid);
+                    if !army_tool && m.fort < 6.0 {
+                        continue;
+                    }
+                    let r = &self.game.data.regions[rid];
+                    let b = r.bbox;
+                    let sw = (b[2] - b[0]).max(0.0) * xf.scale;
+                    let sh = (b[3] - b[1]).max(0.0) * xf.scale;
+                    if army_tool
+                        && sw * sh < 380.0
+                        && Some(rid) != self.hovered_region
+                        && Some(rid) != self.selected_region
+                    {
+                        continue;
+                    }
+                    let sp = xf.world_to_screen(r.label);
+                    if !rect.contains(sp) {
+                        continue;
+                    }
+                    candidates.push((sw * sh, rid));
+                }
+                candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+                let fort_col = Color32::from_rgb(248, 198, 104);
+                let rec_col = Color32::from_rgb(122, 232, 152);
+                for &(_, rid) in &candidates {
+                    let r = &self.game.data.regions[rid];
+                    let m = self.game.region_mil(rid);
+                    let sp = xf.world_to_screen(r.label);
+                    let fg = self.cached_galley(painter, 1, &format!("{}", m.fort.round() as i32), font_size, None);
+                    if !army_tool {
+                        // Small fortified-region badge: amber square + fort level.
+                        let pad = vec2(4.0, 1.5);
+                        let size = fg.size() + pad * 2.0 + vec2(4.0, 0.0);
+                        let offs = [
+                            vec2(0.0, -12.0),
+                            vec2(0.0, 12.0),
+                            vec2(-14.0, 0.0),
+                            vec2(14.0, 0.0),
+                            vec2(0.0, 0.0),
+                        ];
+                        for o in offs {
+                            let rr = Rect::from_center_size(sp + o, size);
+                            if !in_bounds(rr)
+                                || capital_boxes.iter().any(|cb| cb.intersects(rr))
+                                || occupied.iter().any(|oc| oc.expand(1.0).intersects(rr))
+                            {
+                                continue;
+                            }
+                            occupied.push(rr.expand(1.0));
+                            painter.rect_filled(
+                                rr,
+                                0.0,
+                                Color32::from_rgba_unmultiplied(12, 20, 32, 215),
+                            );
+                            painter.rect_stroke(
+                                rr,
+                                0.0,
+                                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(240, 188, 92, 170)),
+                                StrokeKind::Inside,
+                            );
+                            painter.galley(
+                                rr.min + pad + vec2(2.0, 0.0),
+                                fg,
+                                fort_col,
+                            );
+                            painter.rect_filled(
+                                Rect::from_min_size(rr.min + vec2(3.0, rr.height() * 0.5 - 2.0), vec2(3.0, 4.0)),
+                                0.0,
+                                fort_col,
+                            );
+                            break;
+                        }
+                    } else {
+                        let rg = self.cached_galley(
+                            painter,
+                            1,
+                            &format!("{}", m.recruit.round() as i32),
+                            font_size,
+                            None,
+                        );
+                        let pad = vec2(4.5, 2.0);
+                        let size = vec2(fg.size().x + rg.size().x + 9.0, fg.size().y.max(rg.size().y)) + pad * 2.0;
+                        let clear = size.y * 0.5 + 11.0 + 2.0 * (zoom - 1.0).clamp(0.0, 4.0);
+                        let offs = [
+                            vec2(0.0, clear),
+                            vec2(0.0, -clear),
+                            vec2(-size.x * 0.5 - 6.0, 0.0),
+                            vec2(size.x * 0.5 + 6.0, 0.0),
+                            vec2(0.0, clear * 2.0),
+                            vec2(0.0, -clear * 2.0),
+                        ];
+                        for o in offs {
+                            let rr = Rect::from_center_size(sp + o, size);
+                            if !in_bounds(rr)
+                                || capital_boxes.iter().any(|cb| cb.intersects(rr))
+                                || occupied.iter().any(|oc| oc.expand(1.5).intersects(rr))
+                            {
+                                continue;
+                            }
+                            occupied.push(rr.expand(1.5));
+                            painter.rect_filled(
+                                rr.translate(vec2(1.5, 1.5)),
+                                0.0,
+                                Color32::from_rgba_unmultiplied(0, 0, 0, 120),
+                            );
+                            painter.rect_filled(rr, 0.0, Color32::from_rgba_unmultiplied(9, 16, 28, 238));
+                            painter.rect_stroke(
+                                rr,
+                                0.0,
+                                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(80, 110, 146, 180)),
+                                StrokeKind::Inside,
+                            );
+                            let y_mid = rr.center().y - fg.size().y * 0.5;
+                            painter.galley(pos2(rr.left() + pad.x, y_mid), fg.clone(), fort_col);
+                            let sep_x = rr.left() + pad.x + fg.size().x + 3.0;
+                            painter.line_segment(
+                                [pos2(sep_x, rr.top() + 4.0), pos2(sep_x, rr.bottom() - 4.0)],
+                                Stroke::new(1.0_f32, Color32::from_rgb(70, 92, 120)),
+                            );
+                            painter.galley(
+                                pos2(sep_x + 4.0, rr.center().y - rg.size().y * 0.5),
+                                rg,
+                                rec_col,
+                            );
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
         // Hint pill at the top of the map.
         let hint_bottom = {
             let hint = self.hint_text();
@@ -1279,6 +1482,45 @@ impl App {
             painter.galley(pos2(sx, ty + title.size().y + gap), sub.clone(), TEXT);
         }
 
+        // Non-interactive army brush legend in the bottom-left corner.
+        if self.tool == Tool::Army {
+            let title_text = if self.army_brush_ruin {
+                "КИСТЬ: РАЗОРЕНИЕ"
+            } else {
+                "КИСТЬ: УКРЕПЛЕНИЕ"
+            };
+            let title_col = if self.army_brush_ruin { RED } else { GREEN };
+            let sub_text = format!(
+                "{} · шаг {} · плашка: укрепл. | база",
+                self.army_brush_scope.full_label(),
+                self.army_brush_step as i32
+            );
+            let gt = self.cached_galley(painter, 1, title_text, 12.5, None);
+            let gs = self.cached_galley(painter, 2, &sub_text, 11.0, None);
+            let pad = 10.0;
+            let w = gt.size().x.max(gs.size().x) + pad * 2.0;
+            let h = gt.size().y + gs.size().y + 18.0;
+            let box_rect = Rect::from_min_size(
+                pos2(rect.left() + 12.0, rect.bottom() - 12.0 - h),
+                vec2(w, h),
+            );
+            painter.rect_filled(
+                box_rect.translate(vec2(2.0, 2.0)),
+                0.0,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 120),
+            );
+            painter.rect_filled(box_rect, 0.0, Color32::from_rgba_unmultiplied(9, 16, 28, 236));
+            painter.rect_stroke(
+                box_rect,
+                0.0,
+                Stroke::new(1.5_f32, title_col),
+                StrokeKind::Inside,
+            );
+            let sub_y = box_rect.top() + 8.0 + gt.size().y;
+            painter.galley(box_rect.min + vec2(pad, 5.0), gt, title_col);
+            painter.galley(pos2(box_rect.left() + pad, sub_y), gs, TEXT_DIM);
+        }
+
         // Hover tooltip.
         if let (Some(hr), Some(hp)) = (self.hovered_region, hover_pos) {
             if self.drag.as_ref().map_or(true, |d| !d.moved) {
@@ -1298,10 +1540,19 @@ impl App {
                         r.value
                     ),
                 };
+                let m = self.game.region_mil(hr);
+                let cut_off = owner.is_some() && !self.game.region_supplied(hr);
+                let line3 = format!(
+                    "Укрепл. {:.1} · База {:.1}{}",
+                    m.fort,
+                    m.recruit,
+                    if cut_off { " · ОТРЕЗАНА" } else { "" }
+                );
                 let g1 = self.cached_galley(painter, 0, &r.name, 13.5, None);
                 let g2 = self.cached_galley(painter, 2, &line2, 11.5, None);
-                let w = g1.size().x.max(g2.size().x) + 22.0;
-                let h = g1.size().y + g2.size().y + 16.0;
+                let g3 = self.cached_galley(painter, 2, &line3, 11.0, None);
+                let w = g1.size().x.max(g2.size().x).max(g3.size().x) + 22.0;
+                let h = g1.size().y + g2.size().y + g3.size().y + 19.0;
                 let mut tl = hp + vec2(16.0, 18.0);
                 if tl.x + w > rect.right() - 6.0 {
                     tl.x = hp.x - w - 10.0;
@@ -1338,8 +1589,14 @@ impl App {
                     accent,
                 );
                 let y2 = rr.min.y + 7.0 + g1.size().y + 1.0;
+                let y3 = y2 + g2.size().y + 1.0;
                 painter.galley(rr.min + vec2(12.0, 7.0), g1, TEXT);
                 painter.galley(pos2(rr.min.x + 12.0, y2), g2, TEXT_DIM);
+                painter.galley(
+                    pos2(rr.min.x + 12.0, y3),
+                    g3,
+                    if cut_off { RED } else { TEXT_DIM },
+                );
             }
         }
     }
