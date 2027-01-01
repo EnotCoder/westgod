@@ -375,6 +375,8 @@ pub struct App {
     /// Clean map mode (toggled with H): hide UI panels and gameplay overlays,
     /// keeping country names, capitals and unknown-land labels on the map.
     map_only: bool,
+    /// Show major (non-capital) cities on the map (toggled with C).
+    show_major_cities: bool,
     rendered_version: u64,
     rendered_front_key: u64,
     start: Instant,
@@ -538,6 +540,7 @@ impl App {
             front_tex: Some(front_tex),
             galley_cache: RefCell::new(HashMap::new()),
             map_only: false,
+            show_major_cities: true,
             start: Instant::now(),
             view_zoom: 1.0,
             view_pan: Vec2::ZERO,
@@ -964,12 +967,13 @@ impl App {
         if ctx.wants_keyboard_input() {
             return;
         }
-        let (space, esc, r, h, m, k1, k2, k3, k4, k5) = ctx.input(|i| {
+        let (space, esc, r, h, c, m, k1, k2, k3, k4, k5) = ctx.input(|i| {
             (
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::Escape),
                 i.key_pressed(Key::R),
                 i.key_pressed(Key::H),
+                i.key_pressed(Key::C),
                 i.key_pressed(Key::M),
                 i.key_pressed(Key::Num1),
                 i.key_pressed(Key::Num2),
@@ -983,6 +987,9 @@ impl App {
         }
         if h {
             self.map_only = !self.map_only;
+        }
+        if c {
+            self.show_major_cities = !self.show_major_cities;
         }
         if m {
             self.open_main_menu();

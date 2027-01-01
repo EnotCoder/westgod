@@ -296,10 +296,17 @@ impl App {
     }
 
     pub(super) fn hint_text(&self) -> String {
+        let city_hint = if self.show_major_cities {
+            "C — скрыть города"
+        } else {
+            "C — показать города"
+        };
         match self.tool {
             Tool::Cursor => {
-                "Клик — выбрать область · Колесо — масштаб (резкие регионы и границы) · Перетаскивание — сдвиг карты · H — чистая карта со столицами и названиями"
-                    .to_string()
+                format!(
+                    "Клик — выбрать область · Колесо — масштаб · Перетаскивание — сдвиг карты · H — чистая карта · {}",
+                    city_hint
+                )
             }
             Tool::Assign => match self.paint_target {
                 Some(cid) if cid < self.game.countries.len() => format!(
@@ -721,6 +728,27 @@ impl App {
                 && r.bottom() <= rect.bottom() - 4.0
         };
 
+        // Major (non-capital) cities: visible at moderate zoom, less prominent than capitals.
+        let mut major_cities: Vec<(usize, [f32; 2], String)> = Vec::new();
+        if self.show_major_cities {
+            for (rid, reg) in self.game.data.regions.iter().enumerate() {
+                let Some(owner) = self.game.owner[rid] else { continue; };
+                if Some(rid) == self.game.countries.get(owner).and_then(|c| c.capital) {
+                    continue;
+                }
+                // "Big cities" heuristic: high-value regions are the major population/economic centers.
+                if reg.value < 5 {
+                    continue;
+                }
+                if reg.name.is_empty() {
+                    continue;
+                }
+                major_cities.push((owner, reg.label, reg.name.clone()));
+            }
+            major_cities.sort_by(|a, b| b.2.len().cmp(&a.2.len()).then_with(|| a.2.cmp(&b.2)));
+        }
+        let show_city_labels = self.show_major_cities && zoom >= 1.35;
+
         // Reserve screen space for capital markers before placing country names.
         let mut capital_boxes: Vec<Rect> = Vec::new();
         for cid in 0..self.game.countries.len() {
@@ -737,6 +765,14 @@ impl App {
             let r = if selected { cap_r + 1.2 } else { cap_r };
             let half = r + 2.4;
             capital_boxes.push(Rect::from_center_size(sp, vec2(half * 2.0, half * 2.0)));
+        }
+        // Reserve major city marker boxes too (smaller).
+        for &(_, pos, _) in &major_cities {
+            let sp = xf.world_to_screen(pos);
+            if !rect.contains(sp) {
+                continue;
+            }
+            capital_boxes.push(Rect::from_center_size(sp, vec2(7.0, 7.0)));
         }
 
         let mut occupied: Vec<Rect> = Vec::new();
@@ -964,6 +1000,83 @@ impl App {
                 Color32::from_rgba_unmultiplied(62, 72, 90, 245),
             );
             occupied.push(lr.expand(2.0));
+        }
+
+        // Major cities (non-capital). Less emphasized than capitals and toggleable (C).
+        if self.show_major_cities {
+            let city_r = (2.0 + 0.25 * (zoom - 1.0).min(3.0)).max(1.8);
+            let city_font = (cap_font_size - 1.8).max(9.0);
+            // Markers
+            for &(_owner, pos, _) in &major_cities {
+                let sp = xf.world_to_screen(pos);
+                if !rect.contains(sp) {
+                    continue;
+                }
+                let side = city_r * 2.0;
+                painter.rect_filled(
+                    Rect::from_center_size(sp, vec2(side + 1.8, side + 1.8)),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(8, 12, 18, 180),
+                );
+                painter.rect_filled(
+                    Rect::from_center_size(sp, vec2(side, side)),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(210, 214, 220, 210),
+                );
+            }
+            // Labels (only when zoomed in enough)
+            if show_city_labels {
+                for &(_owner, pos, ref name) in &major_cities {
+                    let sp = xf.world_to_screen(pos);
+                    if !rect.shrink(6.0).contains(sp) {
+                        continue;
+                    }
+                    let galley = self.cached_galley(painter, 2, name, city_font, None);
+                    let pad = vec2(3.0, 1.5);
+                    let size = galley.size() + pad * 2.0;
+                    let r = city_r + 1.5;
+                    let candidates = [
+                        pos2(sp.x + r + 2.0, sp.y - size.y * 0.5),
+                        pos2(sp.x - r - 2.0 - size.x, sp.y - size.y * 0.5),
+                        pos2(sp.x - size.x * 0.5, sp.y + r + 2.0),
+                        pos2(sp.x - size.x * 0.5, sp.y - r - 2.0 - size.y),
+                    ];
+                    let mut chosen = None;
+                    for tl in candidates {
+                        let rr = Rect::from_min_size(tl, size);
+                        if !in_bounds(rr) {
+                            continue;
+                        }
+                        // Avoid capitals/city reserved boxes and existing labels.
+                        if capital_boxes.iter().any(|b| b.intersects(rr)) {
+                            continue;
+                        }
+                        if occupied.iter().any(|o| o.expand(1.0).intersects(rr)) {
+                            continue;
+                        }
+                        chosen = Some(rr);
+                        break;
+                    }
+                    let Some(lr) = chosen else { continue };
+                    occupied.push(lr.expand(1.0));
+                    painter.rect_filled(
+                        lr,
+                        0.0,
+                        Color32::from_rgba_unmultiplied(10, 16, 26, 170),
+                    );
+                    painter.rect_stroke(
+                        lr,
+                        0.0,
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(95, 110, 130, 110)),
+                        StrokeKind::Inside,
+                    );
+                    painter.galley(
+                        lr.min + pad,
+                        galley,
+                        Color32::from_rgba_unmultiplied(220, 228, 236, 220),
+                    );
+                }
+            }
         }
 
         // Capital markers and labels.
