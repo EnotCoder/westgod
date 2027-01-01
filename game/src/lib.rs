@@ -904,6 +904,22 @@ impl Game {
         true
     }
 
+    /// God power: change a country's map color.
+    pub fn set_country_color(&mut self, cid: usize, color: [u8; 3]) -> bool {
+        let Some(c) = self.countries.get_mut(cid) else {
+            return false;
+        };
+        if c.color == color {
+            return false;
+        }
+        c.color = color;
+        if let Some(owned) = self.owned.get(cid) {
+            self.dirty_regions.extend(owned.iter().copied());
+        }
+        self.visual_version = self.visual_version.wrapping_add(1);
+        true
+    }
+
     /// God power: impose any ideology on a country. Resets its period of
     /// stability so the change is not immediately overturned.
     pub fn set_ideology(&mut self, cid: usize, ideology: Ideology) -> bool {

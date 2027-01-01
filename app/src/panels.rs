@@ -8,6 +8,7 @@ use eframe::egui::{
 use super::{
     ACCENT, ACCENT2, App, BORDER, GREEN, RED, ROW_BG, TEXT, TEXT_DIM, Tool, ideology_color,
 };
+use engine::data::{NEW_COLORS, parse_hex};
 use game::{EventKind, Ideology};
 
 impl App {
@@ -694,6 +695,80 @@ impl App {
                     .corner_radius(0.0)
                     .fill(Color32::from_rgb(78, 150, 230)),
             );
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        self.section_title(ui, "ЦВЕТ СТРАНЫ");
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Свой цвет:").size(12.0).color(TEXT_DIM));
+            let mut rgb = [
+                c.color[0] as f32 / 255.0,
+                c.color[1] as f32 / 255.0,
+                c.color[2] as f32 / 255.0,
+            ];
+            let resp = ui
+                .color_edit_button_rgb(&mut rgb)
+                .on_hover_text("Выбрать цвет (палитра / RGB)");
+            if resp.changed() {
+                let new = [
+                    (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+                ];
+                self.game.set_country_color(cid, new);
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("Рекомендуемые цвета:")
+                .size(11.5)
+                .color(TEXT_DIM),
+        );
+        ui.add_space(2.0);
+        let current = self.game.countries[cid].color;
+        let mut picked: Option<[u8; 3]> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for hex in NEW_COLORS {
+                let col = parse_hex(hex);
+                let selected = col == current;
+                let (rect, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+                let p = ui.painter_at(rect);
+                let fill = Color32::from_rgb(col[0], col[1], col[2]);
+                p.rect_filled(rect, 0.0, fill);
+                let border = if selected {
+                    ACCENT
+                } else if resp.hovered() {
+                    Color32::WHITE
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 45)
+                };
+                p.rect_stroke(
+                    rect,
+                    0.0,
+                    Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, border),
+                    StrokeKind::Inside,
+                );
+                if selected {
+                    p.rect_stroke(
+                        rect.shrink(2.0),
+                        0.0,
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 140)),
+                        StrokeKind::Inside,
+                    );
+                }
+                let resp = resp.on_hover_text(format!("#{}", hex.trim_start_matches('#').to_uppercase()));
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+                if resp.clicked() {
+                    picked = Some(col);
+                }
+            }
+        });
+        if let Some(col) = picked {
+            self.game.set_country_color(cid, col);
         }
 
         ui.add_space(8.0);
