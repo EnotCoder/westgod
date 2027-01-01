@@ -79,6 +79,7 @@ pub struct GameEvent {
 
 #[derive(Clone)]
 pub struct Country {
+    pub code: String,
     pub name: String,
     pub color: [u8; 3],
     pub army: f64,
@@ -350,6 +351,7 @@ impl Game {
                     (String::new(), None)
                 };
                 Country {
+                    code: cd.code.clone(),
                     name: cd.name.clone(),
                     color: parse_hex(&cd.color),
                     army: 0.0,
@@ -851,6 +853,7 @@ impl Game {
             .map(|o| self.countries[o].ideology)
             .unwrap_or_default();
         self.countries.push(Country {
+            code: format!("NEW{num}"),
             name: format!("Новая страна {}", num),
             color,
             army: 0.0,

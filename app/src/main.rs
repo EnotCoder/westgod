@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, FontFamily, FontId, Galley, Key, Pos2, Rect, RichText,
-    Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 
 use engine::data::parse_hex;
@@ -52,6 +52,283 @@ const GREEN: Color32 = Color32::from_rgb(118, 222, 154);
 fn ideology_color(ideology: Ideology) -> Color32 {
     let [r, g, b] = ideology.color();
     Color32::from_rgb(r, g, b)
+}
+
+/// Small pixel-art flag icon for a country code (12x8 logical pixels).
+/// Drawn procedurally to match the game's pixel style and avoid external assets.
+pub(crate) fn draw_flag_icon(p: &egui::Painter, rect: Rect, code: &str, fallback: Color32) {
+    let code = code.trim().to_ascii_uppercase();
+    let w = rect.width();
+    let h = rect.height();
+    if w <= 1.0 || h <= 1.0 {
+        return;
+    }
+    let px_w = 12.0_f32;
+    let px_h = 8.0_f32;
+    // Keep pixels square for a crisp pixel-art look, centered in the frame.
+    let step = ((w / px_w).floor().min((h / px_h).floor())).max(1.0);
+    let step_x = step;
+    let step_y = step;
+    let draw_w = step_x * px_w;
+    let draw_h = step_y * px_h;
+    let ox = (rect.left() + ((w - draw_w) / 2.0)).floor();
+    let oy = (rect.top() + ((h - draw_h) / 2.0)).floor();
+
+    let rgb = |r: u8, g: u8, b: u8| Color32::from_rgb(r, g, b);
+    let c = |name: &str| match name {
+        "red" => rgb(220, 60, 60),
+        "darkred" => rgb(160, 35, 40),
+        "white" => rgb(240, 242, 245),
+        "blue" => rgb(60, 110, 210),
+        "darkblue" => rgb(35, 60, 140),
+        "lightblue" => rgb(120, 190, 235),
+        "green" => rgb(70, 160, 90),
+        "darkgreen" => rgb(35, 100, 60),
+        "yellow" => rgb(245, 210, 80),
+        "orange" => rgb(235, 150, 60),
+        "black" => rgb(30, 34, 42),
+        "gold" => rgb(230, 190, 70),
+        "cyan" => rgb(90, 200, 210),
+        "brown" => rgb(120, 80, 50),
+        _ => rgb(120, 130, 150),
+    };
+
+    // Pattern definitions: (rows as palette chars, palette)
+    // '.' transparent/unused -> uses background; we fill whole area anyway.
+    let paint_pixel = |x: usize, y: usize, color: Color32| {
+        let x0 = ox + x as f32 * step_x;
+        let y0 = oy + y as f32 * step_y;
+        p.rect_filled(
+            Rect::from_min_size(pos2(x0, y0), vec2(step_x, step_y)),
+            0.0,
+            color,
+        );
+    };
+
+    let fill_solid = |color: Color32| {
+        p.rect_filled(
+            Rect::from_min_size(pos2(ox, oy), vec2(draw_w, draw_h)),
+            0.0,
+            color,
+        );
+    };
+
+    let draw_stripes_h = |painter: &egui::Painter, colors: &[(usize, Color32)]| {
+        let mut y = 0usize;
+        for (rows, color) in colors {
+            for _ in 0..*rows {
+                if y >= px_h as usize {
+                    break;
+                }
+                let x0 = ox;
+                let y0 = oy + y as f32 * step_y;
+                painter.rect_filled(
+                    Rect::from_min_size(pos2(x0, y0), vec2(draw_w, step_y)),
+                    0.0,
+                    *color,
+                );
+                y += 1;
+            }
+        }
+    };
+
+    let draw_stripes_v = |painter: &egui::Painter, colors: &[(usize, Color32)]| {
+        let mut x = 0usize;
+        for (cols, color) in colors {
+            for _ in 0..*cols {
+                if x >= px_w as usize {
+                    break;
+                }
+                let x0 = ox + x as f32 * step_x;
+                let y0 = oy;
+                painter.rect_filled(
+                    Rect::from_min_size(pos2(x0, y0), vec2(step_x, draw_h)),
+                    0.0,
+                    *color,
+                );
+                x += 1;
+            }
+        }
+    };
+
+    let _draw_cross = |painter: &egui::Painter, bg: Color32, cross: Color32| {
+        painter.rect_filled(Rect::from_min_size(pos2(ox, oy), vec2(draw_w, draw_h)), 0.0, bg);
+        let _cx = 4usize; // vertical bar col start
+        let cy = 3usize; // horizontal bar row start
+        for y in 0..8usize {
+            for x in 4..6usize {
+                let x0 = ox + x as f32 * step_x;
+                let y0 = oy + y as f32 * step_y;
+                painter.rect_filled(Rect::from_min_size(pos2(x0,y0), vec2(step_x,step_y)), 0.0, cross);
+            }
+        }
+        for y in cy..(cy+2) {
+            for x in 0..12usize {
+                let x0 = ox + x as f32 * step_x;
+                let y0 = oy + y as f32 * step_y;
+                painter.rect_filled(Rect::from_min_size(pos2(x0,y0), vec2(step_x,step_y)), 0.0, cross);
+            }
+        }
+    };
+
+    let draw_nordic = |painter: &egui::Painter, bg: Color32, cross: Color32| {
+        painter.rect_filled(Rect::from_min_size(pos2(ox, oy), vec2(draw_w, draw_h)), 0.0, bg);
+        for y in 0..8usize { for x in 3..5usize {
+            painter.rect_filled(Rect::from_min_size(pos2(ox + x as f32*step_x, oy + y as f32*step_y), vec2(step_x,step_y)), 0.0, cross);
+        }}
+        for y in 3..5usize { for x in 0..12usize {
+            painter.rect_filled(Rect::from_min_size(pos2(ox + x as f32*step_x, oy + y as f32*step_y), vec2(step_x,step_y)), 0.0, cross);
+        }}
+    };
+
+    // Default base
+    fill_solid(Color32::from_rgb(60, 70, 90));
+
+    match code.as_str() {
+        "DE" | "DEU" | "GER" | "PRU" | "WGR" | "EGR" => draw_stripes_h(p, &[(3,c("black")),(2,c("red")),(3,c("gold"))]),
+        "PL" | "POL" => draw_stripes_h(p, &[(4,c("white")),(4,c("red"))]),
+        "UA" | "UKR" => draw_stripes_h(p, &[(4,c("blue")),(4,c("yellow"))]),
+        "RU" | "RUS" | "SUN" | "USR" => draw_stripes_h(p, &[(3,c("white")),(2,c("blue")),(3,c("red"))]),
+        "FR" | "FRA" => draw_stripes_v(p, &[(4,c("blue")),(4,c("white")),(4,c("red"))]),
+        "IT" | "ITA" => draw_stripes_v(p, &[(4,c("green")),(4,c("white")),(4,c("red"))]),
+        "IE" | "IRL" => draw_stripes_v(p, &[(4,c("green")),(4,c("white")),(4,c("orange"))]),
+        "RO" | "ROM" => draw_stripes_v(p, &[(4,c("blue")),(4,c("yellow")),(4,c("red"))]),
+        "BE" | "BEL" => draw_stripes_v(p, &[(4,c("black")),(4,c("yellow")),(4,c("red"))]),
+        "NL" | "NED" | "HOL" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("blue"))]),
+        "LU" | "LUX" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("lightblue"))]),
+        "HU" | "HUN" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("green"))]),
+        "BG" | "BUL" => draw_stripes_h(p, &[(3,c("white")),(2,c("green")),(3,c("red"))]),
+        "AT" | "AUT" | "HAB" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("red"))]),
+        "ES" | "ESP" => draw_stripes_h(p, &[(2,c("red")),(4,c("yellow")),(2,c("red"))]),
+        "PT" | "POR" => { draw_stripes_v(p, &[(5,c("green")),(7,c("red"))]); paint_pixel(4,3,c("yellow")); paint_pixel(5,3,c("yellow")); paint_pixel(4,4,c("yellow")); paint_pixel(5,4,c("yellow")); }
+        "LT" | "LIT" => draw_stripes_h(p, &[(3,c("yellow")),(2,c("green")),(3,c("red"))]),
+        "LV" | "LAT" => draw_stripes_h(p, &[(3,c("darkred")),(2,c("white")),(3,c("darkred"))]),
+        "EE" | "EST" => draw_stripes_h(p, &[(3,c("lightblue")),(2,c("black")),(3,c("white"))]),
+        "AM" | "ARM" => draw_stripes_h(p, &[(3,c("red")),(2,c("blue")),(3,c("orange"))]),
+        "AZ" | "AZE" => draw_stripes_h(p, &[(3,c("lightblue")),(2,c("red")),(3,c("green"))]),
+        "SI" | "SLO" => draw_stripes_h(p, &[(3,c("white")),(2,c("blue")),(3,c("red"))]),
+        "SK" | "SVK" => draw_stripes_h(p, &[(3,c("white")),(2,c("blue")),(3,c("red"))]),
+        "CZ" | "CZE" | "BOH" => { draw_stripes_h(p, &[(4,c("white")),(4,c("red"))]); for y in 0..8 { for x in 0..(4 - (y as i32-3).abs().max(0) as usize).min(5) { paint_pixel(x,y,c("blue")); } } }
+        "GB" | "GBR" | "ENG" => {
+            fill_solid(c("darkblue"));
+            // white diagonals simplified
+            for i in 0..8 { paint_pixel(i + 2, i, c("white")); paint_pixel(11-(i+2).min(11), i, c("white")); }
+            // red cross
+            for y in 0..8 { for x in 5..7 { paint_pixel(x,y,c("red")); } }
+            for y in 3..5 { for x in 0..12 { paint_pixel(x,y,c("red")); } }
+        }
+        "CH" | "SUI" => { fill_solid(c("red")); for y in 2..6 { for x in 5..7 { paint_pixel(x,y,c("white")); } } for y in 3..5 { for x in 3..9 { paint_pixel(x,y,c("white")); } } }
+        "DK" | "DEN" => draw_nordic(p, c("red"), c("white")),
+        "SE" | "SWE" => draw_nordic(p, c("blue"), c("yellow")),
+        "NO" | "NOR" => { draw_nordic(p, c("red"), c("white")); for y in 0..8 { paint_pixel(4,y,c("darkblue")); } for x in 0..12 { paint_pixel(x,4,c("darkblue")); } },
+        "FI" | "FIN" => draw_nordic(p, c("white"), c("darkblue")),
+        "IS" | "ISL" => { draw_nordic(p, c("darkblue"), c("white")); for y in 0..8 { paint_pixel(4,y,c("red")); } for x in 0..12 { paint_pixel(x,4,c("red")); } },
+        "GR" | "GRE" | "BYZ" => { draw_stripes_h(p, &[(1,c("blue")),(1,c("white")),(1,c("blue")),(1,c("white")),(1,c("blue")),(1,c("white")),(1,c("blue")),(1,c("white"))]); for y in 0..5 { for x in 0..5 { paint_pixel(x,y,c("blue")); } } for y in 0..5 { paint_pixel(2,y,c("white")); } for x in 0..5 { paint_pixel(x,2,c("white")); } }
+        "TR" | "TUR" | "OTT" => { fill_solid(c("red")); for y in 2..6 { for x in 4..8 { paint_pixel(x,y,c("white")); } } for y in 3..5 { for x in 5..7 { paint_pixel(x,y,c("red")); } } paint_pixel(8,3,c("white")); paint_pixel(8,4,c("white")); }
+        "JP" | "JPN" => { fill_solid(c("white")); for y in 2..6 { for x in 4..8 { paint_pixel(x,y,c("red")); } } }
+        "US" | "USA" => { draw_stripes_h(p, &[(1,c("red")),(1,c("white")),(1,c("red")),(1,c("white")),(1,c("red")),(1,c("white")),(1,c("red")),(1,c("white"))]); for y in 0..4 { for x in 0..5 { paint_pixel(x,y,c("darkblue")); } } }
+        "CN" | "CHN" => { fill_solid(c("red")); for y in 1..4 { for x in 1..4 { paint_pixel(x,y,c("yellow")); } } }
+        "BR" | "BRA" => { fill_solid(c("green")); for y in 1..7 { for x in (4 - (y as i32-4).abs()) as usize..(8 + (y as i32-4).abs()) as usize { if x<12 { paint_pixel(x,y,c("yellow")); } } } for y in 3..5 { for x in 5..7 { paint_pixel(x,y,c("darkblue")); } } }
+        "AR" | "ARG" => draw_stripes_h(p, &[(3,c("lightblue")),(2,c("white")),(3,c("lightblue"))]),
+        "IN" | "IND" => draw_stripes_h(p, &[(3,c("orange")),(2,c("white")),(3,c("green"))]),
+        "PK" | "PAK" => { draw_stripes_v(p, &[(3,c("white")),(9,c("darkgreen"))]); paint_pixel(7,3,c("white")); paint_pixel(8,3,c("white")); paint_pixel(7,4,c("white")); }
+        "IR" | "IRN" | "PER" => draw_stripes_h(p, &[(3,c("green")),(2,c("white")),(3,c("red"))]),
+        "IQ" | "IRQ" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("black"))]),
+        "SY" | "SYR" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("black"))]),
+        "EG" | "EGY" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("black"))]),
+        "YE" | "YEM" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("black"))]),
+        "SA" | "SAU" => { fill_solid(c("darkgreen")); for x in 3..9 { paint_pixel(x,4,c("white")); } }
+        "AE" | "UAE" => { draw_stripes_h(p, &[(3,c("green")),(2,c("white")),(3,c("black"))]); for y in 0..8 { for x in 0..3 { paint_pixel(x,y,c("red")); } } }
+        "JO" | "JOR" => { draw_stripes_h(p, &[(3,c("black")),(2,c("white")),(3,c("green"))]); for y in 0..8 { let m = 4 - (y as i32-4).abs() as usize; for x in 0..m.min(5) { paint_pixel(x,y,c("red")); } } }
+        "IL" | "ISR" => { fill_solid(c("white")); for x in 0..12 { paint_pixel(x,1,c("blue")); paint_pixel(x,6,c("blue")); } for y in 2..6 { paint_pixel(6,y,c("blue")); } }
+        "LB" | "LBN" => draw_stripes_h(p, &[(2,c("red")),(4,c("white")),(2,c("red"))]),
+        "MA" | "MAR" => { fill_solid(c("red")); paint_pixel(5,3,c("green")); paint_pixel(6,3,c("green")); paint_pixel(5,4,c("green")); paint_pixel(6,4,c("green")); }
+        "DZ" | "ALG" => { draw_stripes_v(p, &[(6,c("green")),(6,c("white"))]); paint_pixel(5,3,c("red")); paint_pixel(6,3,c("red")); paint_pixel(5,4,c("red")); }
+        "TN" | "TUN" => { fill_solid(c("red")); for y in 2..6 { for x in 4..8 { paint_pixel(x,y,c("white")); } } paint_pixel(6,3,c("red")); paint_pixel(6,4,c("red")); }
+        "LY" | "LBA" | "LBY" => { draw_stripes_h(p, &[(2,c("red")),(4,c("black")),(2,c("green"))]); paint_pixel(5,3,c("white")); paint_pixel(6,3,c("white")); paint_pixel(6,4,c("white")); }
+        "KZ" | "KAZ" => { fill_solid(c("cyan")); paint_pixel(5,3,c("yellow")); paint_pixel(6,3,c("yellow")); paint_pixel(5,4,c("yellow")); paint_pixel(6,4,c("yellow")); paint_pixel(1,2,c("yellow")); paint_pixel(1,3,c("yellow")); paint_pixel(1,4,c("yellow")); paint_pixel(1,5,c("yellow")); }
+        "UZ" | "UZB" => draw_stripes_h(p, &[(3,c("lightblue")),(2,c("white")),(3,c("green"))]),
+        "TM" | "TKM" => { fill_solid(c("green")); for y in 0..8 { for x in 0..3 { paint_pixel(x,y,c("red")); } } }
+        "AF" | "AFG" => draw_stripes_v(p, &[(4,c("black")),(4,c("red")),(4,c("green"))]),
+        "GE" | "GEO" => { fill_solid(c("white")); for y in 0..8 { paint_pixel(5,y,c("red")); paint_pixel(6,y,c("red")); } for x in 0..12 { paint_pixel(x,3,c("red")); paint_pixel(x,4,c("red")); } }
+        "MK" | "MKD" => { fill_solid(c("red")); paint_pixel(5,3,c("yellow")); paint_pixel(6,3,c("yellow")); paint_pixel(5,4,c("yellow")); paint_pixel(6,4,c("yellow")); }
+        "AL" | "ALB" => { fill_solid(c("red")); paint_pixel(5,3,c("black")); paint_pixel(6,3,c("black")); paint_pixel(5,4,c("black")); paint_pixel(6,4,c("black")); paint_pixel(4,4,c("black")); paint_pixel(7,4,c("black")); }
+        "RS" | "SRB" | "YUG" => draw_stripes_h(p, &[(3,c("red")),(2,c("darkblue")),(3,c("white"))]),
+        "HR" | "CRO" => draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("blue"))]),
+        "BA" | "BIH" => { fill_solid(c("blue")); for y in 1..7 { for x in 3..9 { if (x+y)%2==0 { paint_pixel(x,y,c("yellow")); } } } }
+        "ME" | "MNE" => { fill_solid(c("red")); p.rect_stroke(Rect::from_min_size(pos2(ox,oy), vec2(draw_w,draw_h)), 0.0, Stroke::new(1.0_f32, c("gold")), StrokeKind::Inside); }
+        "XK" | "KOS" => { fill_solid(c("darkblue")); paint_pixel(5,3,c("yellow")); paint_pixel(6,3,c("yellow")); paint_pixel(5,4,c("yellow")); paint_pixel(6,4,c("yellow")); }
+        "MD" | "MDA" => draw_stripes_v(p, &[(4,c("blue")),(4,c("yellow")),(4,c("red"))]),
+        "BY" | "BLR" => { draw_stripes_h(p, &[(6,c("red")),(2,c("green"))]); for y in 0..8 { paint_pixel(0,y,c("white")); if y%2==0 { paint_pixel(1,y,c("red")); } } }
+        "CY" | "CYP" => { fill_solid(c("white")); for y in 2..6 { for x in 4..8 { paint_pixel(x,y,c("orange")); } } }
+        "MT" | "MLT" => { draw_stripes_v(p, &[(6,c("white")),(6,c("red"))]); paint_pixel(2,2,c("red")); paint_pixel(2,3,c("red")); paint_pixel(1,3,c("red")); paint_pixel(3,3,c("red")); }
+        "MC" | "MCO" => draw_stripes_h(p, &[(4,c("red")),(4,c("white"))]),
+        "SM" | "SMR" => draw_stripes_h(p, &[(4,c("white")),(4,c("lightblue"))]),
+        "VA" | "VAT" => draw_stripes_v(p, &[(6,c("yellow")),(6,c("white"))]),
+        "LI" | "LIE" => draw_stripes_h(p, &[(4,c("blue")),(4,c("red"))]),
+        "AD" | "AND" => draw_stripes_v(p, &[(4,c("blue")),(4,c("yellow")),(4,c("red"))]),
+        "MX" | "MEX" => draw_stripes_v(p, &[(4,c("green")),(4,c("white")),(4,c("red"))]),
+        "CA" | "CAN" => { draw_stripes_v(p, &[(3,c("red")),(6,c("white")),(3,c("red"))]); paint_pixel(5,3,c("red")); paint_pixel(6,3,c("red")); paint_pixel(5,4,c("red")); paint_pixel(6,4,c("red")); }
+        "AU" | "AUS" => { fill_solid(c("darkblue")); for y in 0..4 { for x in 0..6 { paint_pixel(x,y,c("darkblue")); } } for y in 0..4 { paint_pixel(2,y,c("white")); paint_pixel(3,y,c("white")); } for x in 0..6 { paint_pixel(x,1,c("white")); paint_pixel(x,2,c("white")); } for y in 0..4 { paint_pixel(2,y,c("red")); paint_pixel(3,y,c("red")); } for x in 0..6 { paint_pixel(x,1,c("red")); paint_pixel(x,2,c("red")); } }
+        "NZ" | "NZL" => { fill_solid(c("darkblue")); for y in 0..4 { paint_pixel(2,y,c("red")); paint_pixel(3,y,c("red")); } for x in 0..6 { paint_pixel(x,1,c("red")); paint_pixel(x,2,c("red")); } paint_pixel(9,2,c("red")); paint_pixel(8,4,c("red")); paint_pixel(10,5,c("red")); }
+        "KR" | "KOR" => { fill_solid(c("white")); for y in 3..5 { for x in 5..7 { paint_pixel(x,y,c("red")); } } }
+        "KP" | "PRK" => draw_stripes_h(p, &[(1,c("blue")),(1,c("white")),(4,c("red")),(1,c("white")),(1,c("blue"))]),
+        "VN" | "VNM" => { fill_solid(c("red")); paint_pixel(6,3,c("yellow")); paint_pixel(5,4,c("yellow")); paint_pixel(6,4,c("yellow")); paint_pixel(7,4,c("yellow")); }
+        "TH" | "THA" => draw_stripes_h(p, &[(1,c("red")),(1,c("white")),(4,c("darkblue")),(1,c("white")),(1,c("red"))]),
+        "ID" | "IDN" => draw_stripes_h(p, &[(4,c("red")),(4,c("white"))]),
+        "MY" | "MYS" => draw_stripes_h(p, &[(1,c("red")),(1,c("white")),(1,c("red")),(1,c("white")),(1,c("red")),(1,c("white")),(1,c("red")),(1,c("white"))]),
+        "PH" | "PHL" => { draw_stripes_h(p, &[(4,c("blue")),(4,c("red"))]); for y in 0..8 { let m = 4 - (y as i32-4).abs() as usize; for x in 0..m { paint_pixel(x,y,c("white")); } } }
+        "ZA" | "ZAF" => { draw_stripes_h(p, &[(3,c("red")),(2,c("white")),(3,c("blue"))]); for y in 0..8 { let m = 5 - (y as i32-4).abs() as usize; for x in 0..m.min(6) { paint_pixel(x,y,c("green")); } } }
+        "NG" | "NGA" => draw_stripes_v(p, &[(4,c("green")),(4,c("white")),(4,c("green"))]),
+        "KE" | "KEN" => draw_stripes_h(p, &[(2,c("black")),(1,c("white")),(2,c("red")),(1,c("white")),(2,c("green"))]),
+        "ET" | "ETH" => draw_stripes_h(p, &[(3,c("green")),(2,c("yellow")),(3,c("red"))]),
+        "CU" | "CUB" => { draw_stripes_h(p, &[(2,c("blue")),(1,c("white")),(2,c("blue")),(1,c("white")),(2,c("blue"))]); for y in 0..8 { let m = 4 - (y as i32-4).abs() as usize; for x in 0..m { paint_pixel(x,y,c("red")); } } }
+        "VE" | "VEN" => draw_stripes_h(p, &[(3,c("yellow")),(2,c("blue")),(3,c("red"))]),
+        "CO" | "COL" => draw_stripes_h(p, &[(4,c("yellow")),(2,c("blue")),(2,c("red"))]),
+        "CL" | "CHL" => { draw_stripes_h(p, &[(4,c("white")),(4,c("red"))]); for y in 0..4 { for x in 0..4 { paint_pixel(x,y,c("blue")); } } paint_pixel(2,2,c("white")); }
+        "PE" | "PERU" => draw_stripes_v(p, &[(4,c("red")),(4,c("white")),(4,c("red"))]),
+        "MN" | "MNG" => { draw_stripes_v(p, &[(4,c("red")),(4,c("blue")),(4,c("red"))]); paint_pixel(1,3,c("yellow")); paint_pixel(1,4,c("yellow")); }
+        "PS" | "PSE" => { draw_stripes_h(p, &[(3,c("black")),(2,c("white")),(3,c("green"))]); for y in 0..8 { let m = 4 - (y as i32-4).abs() as usize; for x in 0..m { paint_pixel(x,y,c("red")); } } }
+        "QA" | "QAT" => { fill_solid(c("darkred")); for y in 0..8 { for x in 0..3 { paint_pixel(x,y,c("white")); } } }
+        "KW" | "KWT" => { draw_stripes_h(p, &[(3,c("green")),(2,c("white")),(3,c("red"))]); for y in 0..8 { let m = 3 - (y as i32-4).abs().max(0) as usize; for x in 0..m { paint_pixel(x,y,c("black")); } } }
+        "OM" | "OMN" => { draw_stripes_h(p, &[(3,c("white")),(2,c("red")),(3,c("green"))]); for y in 0..8 { for x in 0..3 { paint_pixel(x,y,c("red")); } } }
+        "BH" | "BHR" => { fill_solid(c("red")); for y in 0..8 { for x in 0..3 { paint_pixel(x,y,c("white")); } } }
+        "NP" | "NPL" => { fill_solid(c("red")); for y in 0..8 { let m = 6 - (y as i32-4).abs() as usize; for x in 0..m.min(8) { paint_pixel(x,y,c("darkblue")); } } }
+        "BD" | "BGD" => { fill_solid(c("darkgreen")); for y in 2..6 { for x in 4..7 { paint_pixel(x,y,c("red")); } } }
+        "LK" | "LKA" => { draw_stripes_v(p, &[(2,c("green")),(2,c("orange")),(8,c("darkred"))]); }
+        "MM" | "MMR" => draw_stripes_h(p, &[(3,c("yellow")),(2,c("green")),(3,c("red"))]),
+        "KH" | "KHM" => draw_stripes_h(p, &[(2,c("blue")),(4,c("red")),(2,c("blue"))]),
+        "LA" | "LAO" => draw_stripes_h(p, &[(2,c("red")),(4,c("darkblue")),(2,c("red"))]),
+        "SG" | "SGP" => draw_stripes_h(p, &[(4,c("red")),(4,c("white"))]),
+        "TW" | "TWN" => { fill_solid(c("red")); for y in 0..4 { for x in 0..5 { paint_pixel(x,y,c("darkblue")); } } }
+        "HK" | "HKG" => { fill_solid(c("red")); paint_pixel(5,3,c("white")); paint_pixel(6,4,c("white")); paint_pixel(4,4,c("white")); paint_pixel(5,5,c("white")); }
+        "MO" | "MAC" => { fill_solid(c("darkgreen")); paint_pixel(5,3,c("white")); paint_pixel(6,3,c("white")); paint_pixel(5,4,c("white")); paint_pixel(6,4,c("white")); }
+        "GL" | "GRL" => draw_stripes_h(p, &[(4,c("white")),(4,c("red"))]),
+        "FO" | "FRO" => draw_nordic(p, c("white"), c("red")),
+        "AX" | "ALA" => { draw_nordic(p, c("blue"), c("yellow")); for y in 0..8 { paint_pixel(4,y,c("red")); } for x in 0..12 { paint_pixel(x,4,c("red")); } }
+        _ => {
+            // Generic fallback: two-color diagonal-ish banner from country color.
+            fill_solid(fallback);
+            for y in 0..8usize { for x in 0..12usize { if (x + y) % 3 == 0 { paint_pixel(x,y,Color32::from_rgba_unmultiplied(255,255,255,35)); } } }
+            // small "?"-like center mark
+            let dot = Color32::from_rgba_unmultiplied(0,0,0,70);
+            paint_pixel(5,2,dot); paint_pixel(6,2,dot); paint_pixel(6,3,dot); paint_pixel(5,4,dot); paint_pixel(5,6,dot);
+        }
+    }
+
+    // Pixel frame
+    p.rect_stroke(
+        Rect::from_min_size(pos2(ox, oy), vec2(draw_w, draw_h)),
+        0.0,
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 160)),
+        StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        Rect::from_min_size(pos2(ox, oy), vec2(draw_w, draw_h)).expand(1.0),
+        0.0,
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 30)),
+        StrokeKind::Outside,
+    );
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]

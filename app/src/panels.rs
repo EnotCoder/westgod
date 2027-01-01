@@ -326,23 +326,26 @@ impl App {
                             ACCENT,
                         );
                     }
-                    let swatch = Rect::from_min_size(rect.min + vec2(8.0, 9.0), vec2(10.0, 22.0));
+                    let swatch = Rect::from_min_size(rect.min + vec2(8.0, 10.0), vec2(4.0, 20.0));
                     p.rect_filled(swatch, 0.0, col);
                     p.rect_stroke(
                         swatch,
                         0.0,
-                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 55)),
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 45)),
                         StrokeKind::Inside,
                     );
+                    let flag_rect = Rect::from_min_size(rect.min + vec2(16.0, 10.0), vec2(20.0, 20.0));
+                    super::draw_flag_icon(&p, flag_rect, &c.code, col);
+                    let text_x = 42.0;
                     p.text(
-                        rect.min + vec2(26.0, 3.0),
+                        rect.min + vec2(text_x, 3.0),
                         Align2::LEFT_TOP,
                         &name,
                         FontId::new(13.5, bold.clone()),
                         if alive { TEXT } else { TEXT_DIM },
                     );
                     p.text(
-                        rect.min + vec2(26.0, 22.0),
+                        rect.min + vec2(text_x, 22.0),
                         Align2::LEFT_TOP,
                         &sub,
                         FontId::proportional(11.0),
@@ -429,15 +432,18 @@ impl App {
         ui.add_space(4.0);
 
         if let Some(cid) = owner {
-            let (name, color) = {
+            let (name, code, color) = {
                 let c = &self.game.countries[cid];
                 (
                     c.name.clone(),
+                    c.code.clone(),
                     Color32::from_rgb(c.color[0], c.color[1], c.color[2]),
                 )
             };
             let owner_ideology = self.game.countries[cid].ideology;
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
+                let (flag_rect, _) = ui.allocate_exact_size(vec2(22.0, 16.0), Sense::hover());
+                super::draw_flag_icon(ui.painter(), flag_rect, &code, color);
                 ui.label(RichText::new("■").size(15.0).color(color));
                 ui.label(RichText::new(name).size(14.0).color(TEXT));
                 ui.label(
@@ -591,8 +597,11 @@ impl App {
 
         ui.label(self.rich_bold("ГОСУДАРСТВО", 11.5, ACCENT));
         ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("■").size(17.0).color(col));
+        ui.horizontal(|ui| {
+            let (flag_rect, _) = ui.allocate_exact_size(vec2(28.0, 20.0), Sense::hover());
+            super::draw_flag_icon(ui.painter(), flag_rect, &c.code, col);
+            ui.add_space(2.0);
+            ui.label(RichText::new("■").size(15.0).color(col));
             ui.label(self.rich_bold(c.name.clone(), 19.0, if c.alive { TEXT } else { TEXT_DIM }));
         });
         ui.add_space(4.0);
